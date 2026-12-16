@@ -1,38 +1,27 @@
 # FoodLoop AI
 
-**Intelligent Food Redistribution Through Autonomous AI Agents.**
+FoodLoop AI is a surplus food redistribution platform connecting food donors (restaurants, hotels, supermarkets, bakeries, and event organisers) with verified NGOs, volunteers, and transport partners. It coordinates donation intake, food-safety review, NGO matching, logistics, delivery verification, and impact analytics with mandatory human-in-the-loop approval gates.
 
-FoodLoop AI connects restaurants, hotels, supermarkets, bakeries, and event organisers with verified NGOs, volunteers, and transport partners.
+## Key Features
 
-## Technology Stack
-- **Backend**: Python 3.14, FastAPI, SQLAlchemy 2.x (async), Alembic, PostgreSQL 16 + `pgvector`, Redis, Argon2id + PyJWT.
-- **AI / Orchestration**: Seven specialised agents, LangGraph `StateGraph` orchestration, Anthropic LLM gateway with deterministic fallback, pgvector RAG pipeline, and MCP (`mcp` SDK) tool registry.
-- **Frontend**: React 19, TypeScript, Vite (route-level lazy loading + vendor chunk splitting), Tailwind CSS 4, React Router, TanStack Query, Recharts, Leaflet / `react-leaflet`.
+- **End-to-End Redistribution Workflow**: Manages donor onboarding, surplus donation lifecycle, NGO verification and capacity/service-area management, human match decisions, pickup planning, delivery confirmation, and distribution verification.
+- **Human-in-the-Loop Safety & Verification**: Enforces role-based access control (Argon2id + JWT), organisation isolation, and database integrity triggers so automated agents can never self-approve food safety or verify deliveries.
+- **Seven Specialised AI Agents** (coordinated via LangGraph `StateGraph`):
+  1. **Surplus Food Analysis** (`surplus_food_analysis`) – Parses donation items, quantities, and missing metadata.
+  2. **Food Safety Compliance** (`food_safety_compliance`) – Evaluates sourced safety rules and flags missing evidence; never emits `"safe"`.
+  3. **NGO Matching** (`ngo_matching`) – Ranks eligible NGOs by service area, accepted categories, capacity, and availability.
+  4. **Logistics Optimization** (`logistics_optimization`) – Generates ordered pickup/drop-off routes using OSRM or deterministic Haversine estimates.
+  5. **Transportation Coordination** (`transportation_coordination`) – Coordinates simulated vehicle assignments and tracking events.
+  6. **Distribution Verification** (`distribution_verification`) – Reviews delivery metadata and routes cases for mandatory human verification.
+  7. **Impact Analytics** (`impact_analytics`) – Summarises food rescue metrics while strictly separating verified, estimated, and `SIMULATION` data.
 
-## Seven-Agent Architecture
-1. **Surplus Food Analysis** (`surplus_food_analysis`)
-2. **Food Safety Compliance** (`food_safety_compliance`) — *never emits `"safe"`; human review mandatory*
-3. **NGO Matching** (`ngo_matching`)
-4. **Logistics Optimization** (`logistics_optimization`)
-5. **Transportation Coordination** (`transportation_coordination`)
-6. **Distribution Verification** (`distribution_verification`) — *human verifier mandatory*
-7. **Impact Analytics** (`impact_analytics`) — *separates verified, estimated, and `SIMULATION` metrics*
+## Tech Stack
 
-## Local Setup & Commands
-1. **Infrastructure**: `docker compose up -d` (PostgreSQL on `5432`/`5433`, Redis on `6379`, Mailpit on `1025`/`8025`).
-2. **Environment**: Copy `.env.example` to `.env` and set a strong `SECRET_KEY`.
-3. **Backend** (`D:\foodloop-ai\backend`):
-   - `.\.venv\Scripts\uvicorn.exe app.main:app --host 127.0.0.1 --port 8001 --reload`
-   - Tests (against `foodloop_test`): `$env:POSTGRES_DB='foodloop_test'; .\.venv\Scripts\python.exe -m pytest -q`
-4. **Frontend** (`D:\foodloop-ai\frontend`):
-   - `npm run dev` (port `5174`)
-   - Checks: `npm run typecheck`, `npm run test:run`, `npm run build`
-
-## Simulation & Safety Boundaries
-- `TRANSPORT_MODE=simulation` is active by default: no real vehicles are booked, tracking is event-based (no live GPS), and simulated deliveries never count toward verified impact metrics.
-- Proof-of-delivery and safety evidence attachments are metadata-only references (binary file storage is deferred).
-- Production builds exclude development routes (`/dev/components`, `/dev/api-status`) and enforce strict `Settings` validation (`SECRET_KEY`, `ALLOW_DEMO_DATA=false`, explicit `CORS_ORIGINS`).
-- See [docs/deployment.md](docs/deployment.md) for the complete production deployment preparation guide.
+- **Backend**: Python 3.14, FastAPI, SQLAlchemy 2.x (async), Alembic, Pydantic v2, Argon2id, PyJWT.
+- **Frontend**: React 19, TypeScript, Vite, Tailwind CSS 4, React Router, TanStack Query, Recharts, Leaflet (`react-leaflet`).
+- **Database**: PostgreSQL 16 with `pgvector` (41+ relational tables and audit/integrity triggers), Redis 7.
+- **AI / LLM**: LangGraph (`StateGraph`), Anthropic SDK with deterministic fallback, pgvector RAG pipeline, and MCP (`mcp` SDK) tool registry.
+- **Infrastructure**: Docker Compose (PostgreSQL, Redis, Mailpit).
 
 ## Application Screenshots
 
@@ -65,3 +54,51 @@ Pickup plans, route optimization, `SIMULATION`-labelled transport tracking, and 
 Verified, estimated, and simulated impact metrics separated by source and methodology, with NGO and category breakdowns.
 
 ![FoodLoop AI Impact Analytics page showing verified, estimated, and simulated food redistribution metrics](screenshots/impact.png)
+
+## Getting Started
+
+**Prerequisites**: Docker, Python 3.14+, and Node.js 20+.
+
+1. **Start infrastructure and configure environment** (from repository root):
+   ```powershell
+   docker compose up -d
+   Copy-Item .env.example .env
+   ```
+   Update `.env` with a strong `SECRET_KEY` and `POSTGRES_PASSWORD`.
+
+2. **Run the backend** (from `backend/`):
+   ```powershell
+   python -m venv .venv
+   .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+   .\.venv\Scripts\uvicorn.exe app.main:app --host 127.0.0.1 --port 8001 --reload
+   ```
+   Local development connects to the `foodloop` database configured in `.env`.
+
+3. **Run the frontend** (from `frontend/`):
+   ```powershell
+   npm ci
+   npm run dev
+   ```
+   Open `http://127.0.0.1:5174` in your browser (API docs at `http://127.0.0.1:8001/docs`).
+
+## Testing
+
+- **Backend** (from `backend/` — always target the isolated `foodloop_test` database, never `foodloop`):
+  ```powershell
+  $env:POSTGRES_DB='foodloop_test'
+  .\.venv\Scripts\python.exe -m compileall -q app tests
+  .\.venv\Scripts\python.exe -m pytest -q
+  ```
+- **Frontend** (from `frontend/`):
+  ```powershell
+  npm run typecheck
+  npm run test:run
+  npm run build
+  ```
+
+## Important Notes
+
+- **Simulated Transport**: `TRANSPORT_MODE=simulation` is enabled by default. Transport assignments and tracking events are simulated (`SIMULATION`) and never count toward verified impact metrics.
+- **No Live GPS or Carrier Booking**: Live GPS telemetry, third-party carrier dispatch, and binary file storage for proof-of-delivery/safety evidence (currently metadata-only references) are not implemented.
+- **Lexical RAG & Deterministic Fallback**: When external embedding or LLM providers are unavailable or disabled, the RAG pipeline falls back to lexical/deterministic retrieval and agents run in deterministic mode.
+- **Deployment Guide**: See [docs/deployment.md](docs/deployment.md) for configuration and production-readiness checklists.
