@@ -33,3 +33,35 @@ FoodLoop AI connects restaurants, hotels, supermarkets, bakeries, and event orga
 - Proof-of-delivery and safety evidence attachments are metadata-only references (binary file storage is deferred).
 - Production builds exclude development routes (`/dev/components`, `/dev/api-status`) and enforce strict `Settings` validation (`SECRET_KEY`, `ALLOW_DEMO_DATA=false`, explicit `CORS_ORIGINS`).
 - See [docs/deployment.md](docs/deployment.md) for the complete production deployment preparation guide.
+
+## Application Screenshots
+
+### Overview Dashboard
+Platform health, workflow status, seven-agent summary, and recent redistribution activity.
+
+![FoodLoop AI Overview Dashboard showing platform status, agent overview, and workflow metrics](screenshots/overview.png)
+
+### Donations Management
+Surplus food donation listing, status lifecycle, safety evidence, and human-reviewed safety assessments.
+
+![FoodLoop AI Donations Management page showing surplus donation records, filters, and lifecycle status](screenshots/donations.png)
+
+### NGO Network
+Verified NGO directory, service areas, accepted food categories, storage capacity, and availability windows.
+
+![FoodLoop AI NGO Network page displaying registered NGOs, verification status, and service coverage](screenshots/ngo-network.png)
+
+### AI Agents Control Center
+Execution and monitoring interface for all seven specialised AI agents with human-in-the-loop approval gates.
+
+![FoodLoop AI Agents Control Center showing all seven specialised AI agents and execution controls](screenshots/agents.png)
+
+### Logistics & Transportation Coordination
+Pickup plans, route optimization, `SIMULATION`-labelled transport tracking, and distribution verification.
+
+![FoodLoop AI Logistics Dashboard displaying pickup plans, simulated transport tracking, and route map](screenshots/logistics.png)
+
+### Impact Analytics
+Verified, estimated, and simulated impact metrics separated by source and methodology, with NGO and category breakdowns.
+
+![FoodLoop AI Impact Analytics page showing verified, estimated, and simulated food redistribution metrics](screenshots/impact.png)
