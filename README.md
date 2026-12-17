@@ -2,6 +2,13 @@
 
 FoodLoop AI is a surplus food redistribution platform connecting food donors (restaurants, hotels, supermarkets, bakeries, and event organisers) with verified NGOs, volunteers, and transport partners. It coordinates donation intake, food-safety review, NGO matching, logistics, delivery verification, and impact analytics with mandatory human-in-the-loop approval gates.
 
+## Project Highlights
+
+- Seven specialised AI agents coordinated using LangGraph.
+- Human-in-the-loop food-safety and distribution verification.
+- Neural RAG with semantic and lexical search.
+- End-to-end donation redistribution with logistics and impact analytics.
+
 ## Key Features
 
 - **End-to-End Redistribution Workflow**: Manages donor onboarding, surplus donation lifecycle, NGO verification and capacity/service-area management, human match decisions, pickup planning, delivery confirmation, and distribution verification.
@@ -26,7 +33,7 @@ FoodLoop AI is a surplus food redistribution platform connecting food donors (re
 
 - **Backend**: Python 3.14, FastAPI, SQLAlchemy 2.x (async), Alembic, Pydantic v2, Argon2id, PyJWT.
 - **Frontend**: React 19, TypeScript, Vite, Tailwind CSS 4, React Router, TanStack Query, Recharts, Leaflet (`react-leaflet`).
-- **Database**: PostgreSQL 16 with `pgvector` (41+ relational tables and audit/integrity triggers), Redis 7.
+- **Database**: PostgreSQL 16 with `pgvector` (52 ORM tables and audit/integrity triggers), Redis 7.
 - **AI / LLM**: LangGraph (`StateGraph`), Anthropic SDK with deterministic fallback, pgvector RAG pipeline, and MCP (`mcp` SDK) tool registry.
 - **Infrastructure**: Docker Compose (PostgreSQL, Redis, Mailpit).
 
@@ -84,48 +91,60 @@ Local sandbox transport booking controls (`SIMULATION — NO REAL TRANSPORT BOOK
 
 ## Getting Started
 
-**Prerequisites**: Docker, Python 3.14+, and Node.js 20+.
+**Prerequisites**: Docker, Python 3.14+, Node.js 20+.
 
-1. **Start infrastructure and configure environment** (from repository root):
-   ```powershell
-   docker compose up -d
-   Copy-Item .env.example .env
-   ```
-   Update `.env` with a strong `SECRET_KEY` and `POSTGRES_PASSWORD`.
+**Infrastructure** (from repository root):
+```powershell
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+```
+Configure your local `.env` file with secure, environment-specific credentials. Never commit `.env` or any secrets, passwords, API keys, email credentials, or personal information to GitHub.
+```powershell
+docker compose up -d
+```
 
-2. **Run the backend** (from `backend/`):
-   ```powershell
-   python -m venv .venv
-   .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
-   .\.venv\Scripts\uvicorn.exe app.main:app --host 127.0.0.1 --port 8001 --reload
-   ```
-   Local development connects to the `foodloop` database configured in `.env`.
+**Create the isolated `foodloop_test` database** (from repository root; run once for a fresh setup — leaves `foodloop` untouched):
+```powershell
+docker compose exec -T postgres psql -U foodloop -d foodloop -c "CREATE DATABASE foodloop_test;"
+```
 
-3. **Run the frontend** (from `frontend/`):
-   ```powershell
-   npm ci
-   npm run dev
-   ```
-   Open `http://127.0.0.1:5174` in your browser (API docs at `http://127.0.0.1:8001/docs`).
+**Backend** (from repository root; targets `foodloop_test`):
+```powershell
+cd backend
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+$env:POSTGRES_DB = "foodloop_test"
+.\.venv\Scripts\alembic.exe upgrade head
+.\.venv\Scripts\uvicorn.exe app.main:app --host 127.0.0.1 --port 8001 --reload
+```
+
+**Frontend** (from repository root):
+```powershell
+cd frontend
+npm ci
+npm run dev
+```
+Open `http://127.0.0.1:5174` (API docs at `http://127.0.0.1:8001/docs`).
 
 ## Testing
 
-- **Backend** (from `backend/` — always target the isolated `foodloop_test` database, never `foodloop`):
-  ```powershell
-  $env:POSTGRES_DB='foodloop_test'
-  .\.venv\Scripts\python.exe -m compileall -q app tests
-  .\.venv\Scripts\python.exe -m pytest -q
-  ```
-- **Frontend** (from `frontend/`):
-  ```powershell
-  npm run typecheck
-  npm run test:run
-  npm run build
-  ```
+**Backend tests** (from `backend/` — targets `foodloop_test`, never `foodloop`):
+```powershell
+$env:POSTGRES_DB = "foodloop_test"
+.\.venv\Scripts\python.exe -m compileall -q app tests
+.\.venv\Scripts\python.exe -m pytest -q
+```
+
+**Frontend tests** (from `frontend/`):
+```powershell
+npm run typecheck
+npm run test:run
+npm run build
+```
 
 ## Important Notes
 
-- **Simulated Transport**: `TRANSPORT_MODE=simulation` is enabled by default. Transport assignments and tracking events are simulated (`SIMULATION`) and never count toward verified impact metrics.
-- **No Live GPS or Carrier Booking**: Live GPS telemetry, third-party carrier dispatch, and binary file storage for proof-of-delivery/safety evidence (currently metadata-only references) are not implemented.
-- **Lexical RAG & Deterministic Fallback**: When external embedding or LLM providers are unavailable or disabled, the RAG pipeline falls back to lexical/deterministic retrieval and agents run in deterministic mode.
+- **Secure File Attachments**: Private local filesystem storage with upload, download, validation, SHA-256 checksums, and access control is implemented; cloud object storage and malware scanning are not implemented yet.
+- **GPS Tracking**: Authenticated GPS device registration, location ingestion, SSE updates, and route tracking are implemented with simulation as the default; physical GPS hardware has not been connected or tested.
+- **Neural RAG**: FastEmbed CPU-based neural embeddings and `pgvector` semantic retrieval are implemented, supporting hybrid semantic and lexical retrieval with lexical fallback when neural embeddings are unavailable.
+- **Transport**: Transport booking lifecycle and provider abstraction are implemented with simulation mode enabled by default (`SIMULATION`); real carrier booking and dispatch are disabled.
 - **Deployment Guide**: See [docs/deployment.md](docs/deployment.md) for configuration and production-readiness checklists.
