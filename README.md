@@ -14,6 +14,13 @@ FoodLoop AI is a surplus food redistribution platform connecting food donors (re
   5. **Transportation Coordination** (`transportation_coordination`) – Coordinates simulated vehicle assignments and tracking events.
   6. **Distribution Verification** (`distribution_verification`) – Reviews delivery metadata and routes cases for mandatory human verification.
   7. **Impact Analytics** (`impact_analytics`) – Summarises food rescue metrics while strictly separating verified, estimated, and `SIMULATION` data.
+- **Email Verification**: Confirms user email addresses during sign-up using secure, expiring links with resend support.
+- **Notification System**: Sends in-app alerts for key donation and delivery updates, with unread counts, read controls, and user preferences.
+- **Secure File Attachments**: Stores food-safety evidence and proof-of-delivery files privately with file validation and role-based access control.
+- **Neural RAG & Semantic Search**: Searches food-safety guidance by meaning as well as keywords, with reliable fallback search.
+- **Platform Administration**: Lets platform administrators manage users, organisations, roles, account status, and audit history.
+- **GPS Tracking**: Supports GPS-based delivery tracking, route progress, and arrival estimates, with clearly labelled simulation mode.
+- **Transport Booking Management**: Coordinates pickup booking, confirmation, cancellation, and retry workflows in local simulation mode (no real vehicles are booked).
 
 ## Tech Stack
 
@@ -54,6 +61,26 @@ Pickup plans, route optimization, `SIMULATION`-labelled transport tracking, and 
 Verified, estimated, and simulated impact metrics separated by source and methodology, with NGO and category breakdowns.
 
 ![FoodLoop AI Impact Analytics page showing verified, estimated, and simulated food redistribution metrics](screenshots/impact.png)
+
+### Platform Administration
+Platform-wide user, email verification, organisation, and governance overview.
+
+![FoodLoop AI Platform Administration dashboard showing user, organisation, verification, and governance statistics](screenshots/admin.png)
+
+### Notifications
+In-app notification panel with workflow category filters (`All`, `Donations`, `Food Safety`, `NGO Matching`, `Logistics`, `Verification`, `AI Agents`, and `Account`).
+
+![FoodLoop AI Notifications panel showing category filters and notification status](screenshots/notifications-attachments.png)
+
+### GPS Tracking & Route Progress
+Delivery tracking status, stop-by-stop route progress, and route map in `SIMULATION` mode.
+
+![FoodLoop AI GPS Tracking and Route Progress view with simulation labels, stops, and route map](screenshots/gps-tracking.png)
+
+### Transport Bookings & GPS Device Registry
+Local sandbox transport booking controls (`SIMULATION — NO REAL TRANSPORT BOOKED`) and GPS device registration.
+
+![FoodLoop AI Transport Provider and Sandbox Bookings interface alongside GPS Device Registry](screenshots/gps-bookings.png)
 
 ## Getting Started
 
