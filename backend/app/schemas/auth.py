@@ -56,11 +56,60 @@ class UserProfileResponse(ORMModel):
     phone: str | None
     is_active: bool
     is_verified: bool
+    email_verified: bool
+    email_verified_at: datetime | None = None
     is_demo: bool
     roles: list[str] = Field(default_factory=list)
     last_login_at: datetime | None
     created_at: datetime
     updated_at: datetime
+
+
+class RegisterResponse(UserProfileResponse):
+    verification_required: bool = True
+    verification_email_sent: bool
+    message: str
+
+
+class VerifyEmailRequest(BaseModel):
+    token: str = Field(min_length=16, max_length=512)
+
+    @field_validator("token")
+    @classmethod
+    def _validate_token(cls, value: str) -> str:
+        cleaned = value.strip()
+        if len(cleaned) < 16:
+            raise ValueError("Invalid verification token format")
+        return cleaned
+
+
+class VerifyEmailResponse(BaseModel):
+    verified: bool
+    message: str
+    email_verified_at: datetime | None = None
+
+
+class ResendVerificationRequest(BaseModel):
+    email: str = Field(min_length=5, max_length=255)
+
+    @field_validator("email")
+    @classmethod
+    def _validate_email(cls, value: str) -> str:
+        cleaned = value.strip().lower()
+        if "@" not in cleaned or "." not in cleaned.split("@", 1)[-1]:
+            raise ValueError("Invalid email address format")
+        return cleaned
+
+
+class ResendVerificationResponse(BaseModel):
+    email_sent: bool
+    message: str
+
+
+class VerificationStatusResponse(BaseModel):
+    email: str
+    email_verified: bool
+    email_verified_at: datetime | None = None
 
 
 class UpdateProfileRequest(BaseModel):

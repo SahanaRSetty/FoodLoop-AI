@@ -48,12 +48,16 @@ class RetrievedCitation(BaseModel):
     version: str | None
     passage: str
     relevance_score: float = Field(ge=0.0, le=1.0)
+    embedding_model: str | None = None
 
 
 class RagQueryRequest(BaseModel):
     query: str = Field(min_length=2, max_length=1000)
     jurisdiction: str | None = Field(default=None, max_length=100)
+    source_name: str | None = Field(default=None, max_length=200)
     top_k: int = Field(default=5, ge=1, le=20)
+    similarity_threshold: float | None = Field(default=None, ge=0.0, le=1.0)
+    hybrid_ranking: bool = True
     use_llm: bool = False
 
 
@@ -61,6 +65,7 @@ class RagQueryResponse(BaseModel):
     query: str
     retrieval_mode: Literal["vector_semantic", "lexical_fallback"]
     embedding_provider: str
+    embedding_model: str | None = None
     confidence: float = Field(ge=0.0, le=1.0)
     insufficient_evidence: bool
     citations: list[RetrievedCitation]
@@ -70,3 +75,26 @@ class RagQueryResponse(BaseModel):
         "Retrieved guidance is informational only. No AI agent, LLM, or RAG response may "
         "independently certify food as safe; human safety review remains mandatory."
     )
+
+
+class RagStatusResponse(BaseModel):
+    provider: str
+    model: str | None
+    dimension: int
+    available: bool
+    status_message: str
+    total_documents: int
+    active_documents: int
+    total_chunks: int
+    chunks_with_active_model: int
+    stale_or_missing_chunks: int
+    similarity_threshold: float
+
+
+class ReembedResponse(BaseModel):
+    provider: str
+    model: str | None
+    documents_processed: int
+    chunks_reembedded: int
+    chunks_failed: int
+    status_message: str

@@ -3,17 +3,22 @@
 from fastapi import APIRouter
 
 from app.api.routes import (
+    admin,
     agents,
+    attachments,
     audit,
     auth,
+    bookings,
     donations,
     exceptions,
+    gps,
     health,
     impact,
     logistics,
     matching,
     mcp,
     ngos,
+    notifications,
     orchestration,
     organisations,
     rag,
@@ -42,3 +47,8 @@ api_router.include_router(orchestration.router)
 api_router.include_router(rag.router)
 api_router.include_router(mcp.router)
 api_router.include_router(exceptions.router)
+api_router.include_router(notifications.router)
+api_router.include_router(attachments.router)
+api_router.include_router(admin.router)
+api_router.include_router(gps.router)
+api_router.include_router(bookings.router)

@@ -79,6 +79,19 @@ async def test_register_login_me_and_logout(api_db: tuple[AsyncClient, AsyncSess
     )
     assert bad_res.status_code == 422
 
+    # Unverified login -> 403 email_not_verified
+    unverified_login = await client.post(
+        "/api/v1/auth/login",
+        json={"email": email, "password": "StrongPassword123!"},
+    )
+    assert unverified_login.status_code == 403
+    assert unverified_login.json()["error"]["code"] == "email_not_verified"
+
+    # Verify user for remaining login/logout/me checks
+    user_row = (await api_db[1].execute(select(User).where(User.email == email))).scalar_one()
+    user_row.email_verified = True
+    await api_db[1].flush()
+
     # Incorrect password -> 401
     bad_login = await client.post(
         "/api/v1/auth/login",
@@ -153,6 +166,10 @@ async def test_org_access_and_role_authorization(api_db: tuple[AsyncClient, Asyn
         "/api/v1/auth/register",
         json={"email": f"u2-{uuid.uuid4().hex[:6]}@example.test", "full_name": "User Two", "password": "Password123!"},
     )
+    for uid_str in (r1.json()["id"], r2.json()["id"]):
+        u = (await session.execute(select(User).where(User.id == uuid.UUID(uid_str)))).scalar_one()
+        u.email_verified = True
+    await session.flush()
     t1, _, _ = create_access_token(r1.json()["id"], roles=["donor"])
     t2, _, _ = create_access_token(r2.json()["id"], roles=["donor"])
 

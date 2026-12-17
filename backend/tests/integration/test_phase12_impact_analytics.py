@@ -15,7 +15,7 @@ from sqlalchemy.pool import NullPool
 
 from app.core.config import get_settings
 from app.core.security import create_access_token
-from app.database.models import FoodCategory, Role, TransportPartner, UserPlatformRole
+from app.database.models import FoodCategory, Role, TransportPartner, User, UserPlatformRole
 from app.database.session import get_db
 from app.main import create_app
 
@@ -56,6 +56,8 @@ async def _make_user(
     )
     assert res.status_code == 201
     uid = uuid.UUID(res.json()["id"])
+    user_row = (await session.execute(select(User).where(User.id == uid))).scalar_one()
+    user_row.email_verified = True
     for rname in roles:
         role = (await session.execute(select(Role).where(Role.name == rname))).scalar_one()
         session.add(UserPlatformRole(user_id=uid, role_id=role.id, is_active=True))
@@ -196,7 +198,8 @@ async def test_phase12_impact_analytics_separation_filtering_csv_and_agent(
     assert e1.json()["is_simulated"] is True
 
     # 4. Summary separates simulated from verified, and supports date-range filtering
-    today = date.today().isoformat()
+    utc_today = datetime.now(timezone.utc).date()
+    today = utc_today.isoformat()
     sum_res = await client.get(
         f"/api/v1/impact/summary?start_date={today}&end_date={today}",
         headers={"Authorization": f"Bearer {admin_tok}"},
@@ -208,7 +211,7 @@ async def test_phase12_impact_analytics_separation_filtering_csv_and_agent(
     assert len(body["by_food_category"]) >= 1
 
     # Future date filter returns 0 real donations
-    future = (date.today() + timedelta(days=30)).isoformat()
+    future = (utc_today + timedelta(days=30)).isoformat()
     fut_res = await client.get(
         f"/api/v1/impact/summary?start_date={future}&end_date={future}",
         headers={"Authorization": f"Bearer {admin_tok}"},

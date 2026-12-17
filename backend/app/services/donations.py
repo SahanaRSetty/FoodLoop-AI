@@ -31,6 +31,11 @@ from app.schemas.donations import (
     DonationUpdate,
     FoodCategoryCreate,
 )
+from app.services.notifications import (
+    dispatch_notification_emails,
+    notify_org_members,
+    notify_role_holders,
+)
 
 
 async def create_food_category(
@@ -132,7 +137,21 @@ async def create_donation(
             )
         )
 
+    notif_ids = await notify_org_members(
+        db,
+        organisation_id=donation.donor_organisation_id,
+        notification_type="donation_created",
+        category="donations",
+        title=f"New donation created: {donation.title}",
+        message=f"Draft donation '{donation.title}' ({donation.total_estimated_weight_kg} kg) was created.",
+        event_key=f"donation:{donation.id}:created",
+        related_entity_type="donation",
+        related_entity_id=donation.id,
+        action_url="/donations",
+        metadata={"donation_id": str(donation.id), "status": donation.status},
+    )
     await db.commit()
+    await dispatch_notification_emails(db, notif_ids)
     return await get_donation(db, current, donation.id)
 
 
@@ -202,7 +221,21 @@ async def update_donation(
     for field, value in updates.items():
         setattr(donation, field, value)
 
+    notif_ids = await notify_org_members(
+        db,
+        organisation_id=donation.donor_organisation_id,
+        notification_type="donation_created",
+        category="donations",
+        title=f"New donation created: {donation.title}",
+        message=f"Draft donation '{donation.title}' ({donation.total_estimated_weight_kg} kg) was created.",
+        event_key=f"donation:{donation.id}:created",
+        related_entity_type="donation",
+        related_entity_id=donation.id,
+        action_url="/donations",
+        metadata={"donation_id": str(donation.id), "status": donation.status},
+    )
     await db.commit()
+    await dispatch_notification_emails(db, notif_ids)
     return await get_donation(db, current, donation.id)
 
 
@@ -281,7 +314,21 @@ async def update_donation_item_safety_metadata(
             after_state=after_state,
         )
     )
+    notif_ids = await notify_org_members(
+        db,
+        organisation_id=donation.donor_organisation_id,
+        notification_type="donation_created",
+        category="donations",
+        title=f"New donation created: {donation.title}",
+        message=f"Draft donation '{donation.title}' ({donation.total_estimated_weight_kg} kg) was created.",
+        event_key=f"donation:{donation.id}:created",
+        related_entity_type="donation",
+        related_entity_id=donation.id,
+        action_url="/donations",
+        metadata={"donation_id": str(donation.id), "status": donation.status},
+    )
     await db.commit()
+    await dispatch_notification_emails(db, notif_ids)
     return await get_donation(db, current, donation.id)
 
 
@@ -305,12 +352,44 @@ async def transition_donation_status(
         reason=reason or f"Transition donation to {target_status}",
     )
     donation.status = target_status
+    notif_ids = await notify_org_members(
+        db,
+        organisation_id=donation.donor_organisation_id,
+        notification_type="donation_status_changed",
+        category="donations",
+        title=f"Donation status updated: {donation.title}",
+        message=f"Donation '{donation.title}' transitioned to '{target_status}'.",
+        event_key=f"donation:{donation.id}:status:{target_status}",
+        related_entity_type="donation",
+        related_entity_id=donation.id,
+        action_url="/donations",
+        metadata={"donation_id": str(donation.id), "status": target_status},
+    )
+    if target_status in ("submitted", "safety_pending"):
+        notif_ids.extend(
+            await notify_role_holders(
+                db,
+                role_names=("human_reviewer",),
+                exclude_user_id=donation.created_by_user_id,
+                organisation_id=donation.donor_organisation_id,
+                notification_type="safety_review_required",
+                category="food_safety",
+                title=f"Food safety review needed: {donation.title}",
+                message=f"Donation '{donation.title}' is awaiting human food-safety assessment and review.",
+                event_key=f"donation:{donation.id}:safety_attention:{target_status}",
+                related_entity_type="donation",
+                related_entity_id=donation.id,
+                action_url="/donations",
+                metadata={"donation_id": str(donation.id), "status": target_status},
+            )
+        )
     try:
         await db.commit()
     except DBAPIError as exc:
         await db.rollback()
         raise ConflictError(f"Cannot transition donation to '{target_status}': {exc.orig}") from exc
 
+    await dispatch_notification_emails(db, notif_ids)
     return await get_donation(db, current, donation.id)
 
 

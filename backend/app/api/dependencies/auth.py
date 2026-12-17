@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ForbiddenError, UnauthorizedError
-from app.core.security import decode_access_token, is_token_revoked
+from app.core.security import decode_access_token, is_token_revoked, is_user_session_revoked
 from app.database.models import OrganisationMembership, User
 from app.database.session import get_db
 from app.services.auth import get_active_user_permissions, get_active_user_roles
@@ -31,6 +31,10 @@ class AuthenticatedUser:
     @property
     def is_admin(self) -> bool:
         return "admin" in self.roles
+
+    @property
+    def is_platform_admin(self) -> bool:
+        return "platform_admin" in self.roles
 
     def has_any_role(self, *allowed_roles: str) -> bool:
         return self.is_admin or bool(self.roles & set(allowed_roles))
@@ -62,6 +66,13 @@ async def get_current_user(
         raise UnauthorizedError("Authenticated user no longer exists", code="invalid_token")
     if not user.is_active:
         raise ForbiddenError("User account is disabled", code="account_disabled")
+    if await is_user_session_revoked(user.id, payload.get("iat")):
+        raise UnauthorizedError("User session has been revoked", code="session_revoked")
+    if not user.email_verified:
+        raise ForbiddenError(
+            "Email verification is pending. Please verify your email address.",
+            code="email_not_verified",
+        )
 
     roles = frozenset(await get_active_user_roles(db, user.id))
     permissions = frozenset(await get_active_user_permissions(db, user.id))
@@ -104,6 +115,29 @@ def require_permissions(*required_keys: str):
         if missing:
             raise ForbiddenError(
                 f"Missing required permission(s): {', '.join(missing)}",
+                code="insufficient_permission",
+            )
+        return current
+
+    return _dependency
+
+
+def require_platform_admin(*required_permissions: str):
+    """Strict dependency requiring the dedicated `platform_admin` role and optional permissions.
+
+    Operators, legacy admins, and organisation-level admins do not implicitly gain access.
+    """
+
+    async def _dependency(current: AuthenticatedUser = Depends(get_current_user)) -> AuthenticatedUser:
+        if not current.is_platform_admin:
+            raise ForbiddenError(
+                "Platform administration requires the dedicated platform_admin role",
+                code="platform_admin_required",
+            )
+        missing = [p for p in required_permissions if p not in current.permissions]
+        if missing:
+            raise ForbiddenError(
+                f"Missing required platform_admin permission(s): {', '.join(missing)}",
                 code="insufficient_permission",
             )
         return current

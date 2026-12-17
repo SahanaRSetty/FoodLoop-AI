@@ -30,6 +30,10 @@ from app.schemas.safety import (
     SafetyReviewCreate,
 )
 from app.services.donations import get_donation
+from app.services.notifications import (
+    dispatch_notification_emails,
+    notify_org_members,
+)
 
 
 async def list_safety_rule_sources(db: AsyncSession) -> list[SafetyRuleSource]:
@@ -281,11 +285,25 @@ async def create_human_safety_review(
                 reason=f"Human safety review rejected: {payload.rationale[:120]}",
             )
             donation.status = "safety_rejected"
+        notif_ids = await notify_org_members(
+            db,
+            organisation_id=donation.donor_organisation_id,
+            notification_type="safety_review_completed",
+            category="food_safety",
+            title=f"Food safety review {payload.decision}: {donation.title}",
+            message=f"Human reviewer recorded decision '{payload.decision}' for '{donation.title}'.",
+            event_key=f"safety_review:{review.id}:{payload.decision}",
+            related_entity_type="donation",
+            related_entity_id=donation.id,
+            action_url="/donations",
+            metadata={"donation_id": str(donation.id), "decision": payload.decision},
+        )
         await db.commit()
     except DBAPIError as exc:
         await db.rollback()
         raise ConflictError(f"Safety review rejected by database integrity rules: {exc.orig}") from exc
 
+    await dispatch_notification_emails(db, notif_ids)
     await db.refresh(review)
     return review
 

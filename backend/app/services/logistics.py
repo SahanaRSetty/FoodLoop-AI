@@ -31,6 +31,7 @@ from app.schemas.logistics import (
     VehicleCreate,
 )
 from app.services.donations import get_donation
+from app.services.notifications import dispatch_notification_emails, notify_org_members
 
 
 async def list_transport_partners(db: AsyncSession, *, is_demo: bool | None = None) -> list[TransportPartner]:
@@ -116,7 +117,21 @@ async def create_pickup_plan(
             reason="Pickup plan scheduled",
         )
         donation.status = "pickup_scheduled"
+    notif_ids = await notify_org_members(
+        db,
+        organisation_id=donation.donor_organisation_id,
+        notification_type="pickup_plan_created",
+        category="logistics",
+        title=f"Pickup plan scheduled: {donation.title}",
+        message=f"Pickup plan created for donation '{donation.title}'.",
+        event_key=f"pickup_plan:{plan.id}:created",
+        related_entity_type="pickup_plan",
+        related_entity_id=plan.id,
+        action_url="/logistics",
+        metadata={"donation_id": str(donation.id), "pickup_plan_id": str(plan.id)},
+    )
     await db.commit()
+    await dispatch_notification_emails(db, notif_ids)
     await db.refresh(plan)
     return plan
 
@@ -144,7 +159,7 @@ async def create_transport_assignment(
             code="simulation_mode_only",
         )
 
-    await get_donation(db, current, payload.donation_id)
+    donation = await get_donation(db, current, payload.donation_id)
 
     await set_db_actor(
         db,
@@ -164,11 +179,31 @@ async def create_transport_assignment(
         notes=payload.notes,
     )
     db.add(assignment)
+    await db.flush()
+    mode_label = "SIMULATION: " if payload.execution_mode == "simulation" else ""
+    notif_ids = await notify_org_members(
+        db,
+        organisation_id=donation.donor_organisation_id,
+        notification_type="transport_assignment_created",
+        category="logistics",
+        title=f"{mode_label}Transport assigned for {donation.title}",
+        message=f"{mode_label}Transport assignment created ({payload.execution_mode} mode) for '{donation.title}'.",
+        event_key=f"assignment:{assignment.id}:created",
+        related_entity_type="transport_assignment",
+        related_entity_id=assignment.id,
+        action_url="/logistics",
+        metadata={
+            "donation_id": str(donation.id),
+            "assignment_id": str(assignment.id),
+            "execution_mode": payload.execution_mode,
+        },
+    )
     try:
         await db.commit()
     except DBAPIError as exc:
         await db.rollback()
         raise ConflictError(f"Transport assignment rejected by database rules: {exc.orig}") from exc
+    await dispatch_notification_emails(db, notif_ids)
     await db.refresh(assignment)
     return assignment
 

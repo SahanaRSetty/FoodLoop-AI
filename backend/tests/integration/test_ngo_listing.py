@@ -7,10 +7,12 @@ from collections.abc import AsyncIterator
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from app.core.config import get_settings
+from app.database.models import User
 from app.database.session import get_db
 from app.main import create_app
 
@@ -54,6 +56,9 @@ async def test_ngo_listing_respects_include_unverified_and_returns_org_metadata(
         json={"email": email, "full_name": "NGO Owner", "password": "StrongPassword123!"},
     )
     assert reg.status_code == 201
+    user_row = (await ngo_client[1].execute(select(User).where(User.id == uuid.UUID(reg.json()["id"])))).scalar_one()
+    user_row.email_verified = True
+    await ngo_client[1].flush()
     login = await client.post(
         "/api/v1/auth/login",
         json={"email": email, "password": "StrongPassword123!"},

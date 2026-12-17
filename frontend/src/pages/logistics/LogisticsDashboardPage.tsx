@@ -20,7 +20,10 @@ import {
     useUpdateAssignmentStatus,
 } from "@/hooks/api/useLogistics";
 import { useCurrentUser } from "@/hooks/api/usePlatform";
+import { GpsDeviceManager } from "@/pages/logistics/GpsDeviceManager";
+import { LiveTrackingPanel } from "@/pages/logistics/LiveTrackingPanel";
 import { LogisticsOperationsPanel } from "@/pages/logistics/LogisticsOperationsPanel";
+import { TransportBookingsPanel } from "@/pages/logistics/TransportBookingsPanel";
 
 const RouteMap = lazy(() =>
     import("@/pages/logistics/RouteMap").then((m) => ({ default: m.RouteMap })),
@@ -78,6 +81,18 @@ export function LogisticsDashboardPage() {
                 pickupPlans={pickupPlans.data?.items ?? []}
                 assignments={assignments.data?.items ?? []}
             />
+
+            {/* Live GPS Tracking & Route Progress */}
+            <LiveTrackingPanel
+                assignments={assignments.data?.items ?? []}
+                selectedAssignmentId={selectedAssignmentId}
+                onSelectAssignment={setSelectedAssignmentId}
+            />
+
+            {/* Transport Provider & Sandbox Bookings */}
+            <TransportBookingsPanel assignments={assignments.data?.items ?? []} />
+
+            <GpsDeviceManager />
 
             {/* Active Pickup Plans & Transport Assignments */}
             <div className="grid gap-4 lg:grid-cols-2">

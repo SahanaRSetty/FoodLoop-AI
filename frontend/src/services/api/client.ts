@@ -2,7 +2,7 @@ import { env } from "@/config/env";
 
 import { ApiError, NetworkError, ParseError, TimeoutError } from "./errors";
 
-type HttpMethod = "GET" | "POST" | "PATCH" | "PUT";
+type HttpMethod = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 
 export const AUTH_TOKEN_STORAGE_KEY = "foodloop.access_token";
 
@@ -87,8 +87,10 @@ async function request<T>(method: HttpMethod, path: string, options: RequestOpti
             headers.Authorization = `Bearer ${token}`;
         }
     }
-    let body: string | undefined;
-    if (options.body !== undefined) {
+    let body: BodyInit | undefined;
+    if (options.body instanceof FormData) {
+        body = options.body;
+    } else if (options.body !== undefined) {
         headers["Content-Type"] = "application/json";
         body = JSON.stringify(options.body);
     }
@@ -143,11 +145,19 @@ export const apiClient = {
         return request<T>("POST", path, { ...options, body });
     },
 
+    postForm<T>(path: string, formData: FormData, options?: GetOptions): Promise<T> {
+        return request<T>("POST", path, { ...options, body: formData });
+    },
+
     patch<T>(path: string, body?: unknown, options?: GetOptions): Promise<T> {
         return request<T>("PATCH", path, { ...options, body });
     },
 
     put<T>(path: string, body?: unknown, options?: GetOptions): Promise<T> {
         return request<T>("PUT", path, { ...options, body });
+    },
+
+    delete<T>(path: string, options?: GetOptions): Promise<T> {
+        return request<T>("DELETE", path, options);
     },
 };

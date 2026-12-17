@@ -27,12 +27,17 @@ from app.schemas.verification import (
     DistributionVerificationReview,
 )
 from app.services.donations import get_donation
+from app.services.notifications import (
+    dispatch_notification_emails,
+    notify_org_members,
+    notify_role_holders,
+)
 
 
 async def create_delivery_confirmation(
     db: AsyncSession, current: AuthenticatedUser, payload: DeliveryConfirmationCreate
 ) -> DeliveryConfirmation:
-    await get_donation(db, current, payload.donation_id)
+    donation = await get_donation(db, current, payload.donation_id)
     if payload.assignment_id is not None:
         assignment = (
             await db.execute(
@@ -79,7 +84,22 @@ async def create_delivery_confirmation(
         confirmed_at=payload.confirmed_at,
     )
     db.add(conf)
+    await db.flush()
+    notif_ids = await notify_org_members(
+        db,
+        organisation_id=donation.donor_organisation_id,
+        notification_type="delivery_confirmation_submitted",
+        category="verification",
+        title=f"Delivery confirmation submitted: {donation.title}",
+        message=f"Delivery confirmation ({payload.received_weight_kg} kg) recorded for '{donation.title}'.",
+        event_key=f"delivery_confirmation:{conf.id}:submitted",
+        related_entity_type="delivery_confirmation",
+        related_entity_id=conf.id,
+        action_url="/logistics",
+        metadata={"donation_id": str(donation.id), "confirmation_id": str(conf.id)},
+    )
     await db.commit()
+    await dispatch_notification_emails(db, notif_ids)
     await db.refresh(conf)
     return conf
 
@@ -87,7 +107,7 @@ async def create_delivery_confirmation(
 async def create_distribution_verification(
     db: AsyncSession, current: AuthenticatedUser, payload: DistributionVerificationCreate
 ) -> DistributionVerification:
-    await get_donation(db, current, payload.donation_id)
+    donation = await get_donation(db, current, payload.donation_id)
     await set_db_actor(
         db,
         actor_type="user",
@@ -104,11 +124,28 @@ async def create_distribution_verification(
         verification_notes=payload.verification_notes,
     )
     db.add(verif)
+    await db.flush()
+    notif_ids = await notify_role_holders(
+        db,
+        role_names=("verifier",),
+        exclude_user_id=current.user.id,
+        organisation_id=donation.donor_organisation_id,
+        notification_type="distribution_verification_pending",
+        category="verification",
+        title=f"Distribution verification pending: {donation.title}",
+        message=f"Distribution verification for '{donation.title}' is awaiting human verifier review.",
+        event_key=f"dist_verification:{verif.id}:pending",
+        related_entity_type="distribution_verification",
+        related_entity_id=verif.id,
+        action_url="/logistics",
+        metadata={"donation_id": str(donation.id), "verification_id": str(verif.id)},
+    )
     try:
         await db.commit()
     except DBAPIError as exc:
         await db.rollback()
         raise ConflictError(f"Distribution verification rejected: {exc.orig}") from exc
+    await dispatch_notification_emails(db, notif_ids)
     await db.refresh(verif)
     return verif
 
@@ -199,11 +236,26 @@ async def review_distribution_verification(
                 donation.status = "verified"
             elif assignment_mode == "simulation" and assignment_status == "delivered":
                 donation.status = "completed_simulated"
+        sim_note = " (SIMULATION)" if assignment_mode == "simulation" else ""
+        notif_ids = await notify_org_members(
+            db,
+            organisation_id=donation.donor_organisation_id,
+            notification_type="distribution_verification_reviewed",
+            category="verification",
+            title=f"Distribution verification {payload.status}{sim_note}: {donation.title}",
+            message=f"Human verifier marked distribution '{donation.title}' as '{payload.status}'{sim_note}.",
+            event_key=f"dist_verification:{verif.id}:reviewed:{payload.status}",
+            related_entity_type="distribution_verification",
+            related_entity_id=verif.id,
+            action_url="/logistics",
+            metadata={"donation_id": str(donation.id), "status": payload.status},
+        )
         await db.commit()
     except DBAPIError as exc:
         await db.rollback()
         raise ConflictError(f"Distribution verification review rejected: {exc.orig}") from exc
 
+    await dispatch_notification_emails(db, notif_ids)
     await db.refresh(verif)
     return verif
 

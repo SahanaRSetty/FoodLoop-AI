@@ -161,6 +161,16 @@ export const primaryNav: NavItem[] = [
     },
 ];
 
+export const adminNavItem: NavItem = {
+    id: "admin",
+    label: "Platform Admin",
+    path: "/admin",
+    icon: ShieldCheck,
+    description: "Platform-wide user, organisation, RBAC role, and audit administration.",
+    phase: "Phase 20",
+    isImplemented: true,
+};
+
 export const secondaryNav: NavItem[] = [
     {
         id: "activity",
@@ -199,6 +209,7 @@ function normalisePath(pathname: string): string {
 
 export function findNavItem(pathname: string): NavItem | undefined {
     const path = normalisePath(pathname);
+    if (path === adminNavItem.path) return adminNavItem;
     return flatNavItems.find((item) => item.path === path);
 }
 

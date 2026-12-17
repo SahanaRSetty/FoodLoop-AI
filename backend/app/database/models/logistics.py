@@ -12,6 +12,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     Numeric,
     String,
@@ -24,6 +25,7 @@ from app.database.base import Base, CreatedAtMixin, TimestampMixin, UUIDPrimaryK
 from app.database.models.constants import (
     ACTOR_TYPES,
     ASSIGNMENT_STATUSES,
+    BOOKING_STATUSES,
     EXECUTION_MODES,
     PICKUP_PLAN_STATUSES,
     VEHICLE_TYPES,
@@ -249,3 +251,198 @@ class TransportSimulationRecord(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     payload: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
 
     assignment: Mapped[TransportAssignment] = relationship(back_populates="simulation_records")
+
+
+class GpsDevice(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """Registered GPS tracking device associated with a transport partner and vehicle."""
+
+    __tablename__ = "gps_devices"
+
+    device_identifier: Mapped[str] = mapped_column(String(100), nullable=False, unique=True, index=True)
+    label: Mapped[str] = mapped_column(String(200), nullable=False)
+    partner_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("transport_partners.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    vehicle_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("vehicles.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    credential_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    credential_prefix: Mapped[str] = mapped_column(String(16), nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
+    is_revoked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    device_metadata: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
+    partner: Mapped[TransportPartner] = relationship()
+    vehicle: Mapped[Vehicle] = relationship()
+
+
+class GpsLocationRecord(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
+    """Append-only GPS location history for transport assignments and vehicles."""
+
+    __tablename__ = "gps_location_records"
+    __table_args__ = (
+        CheckConstraint("latitude >= -90 AND latitude <= 90", name="lat_range"),
+        CheckConstraint("longitude >= -180 AND longitude <= 180", name="lon_range"),
+        CheckConstraint(
+            "provider_source IN ('simulation', 'device', 'manual_test')",
+            name="provider_source_valid",
+        ),
+        Index("ix_gps_loc_assignment_recorded", "assignment_id", "recorded_at"),
+    )
+
+    device_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("gps_devices.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    assignment_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("transport_assignments.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    vehicle_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("vehicles.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    latitude: Mapped[Decimal] = mapped_column(Numeric(9, 6), nullable=False)
+    longitude: Mapped[Decimal] = mapped_column(Numeric(9, 6), nullable=False)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    speed_kmh: Mapped[Decimal | None] = mapped_column(Numeric(6, 2), nullable=True)
+    heading_deg: Mapped[Decimal | None] = mapped_column(Numeric(6, 2), nullable=True)
+    accuracy_m: Mapped[Decimal | None] = mapped_column(Numeric(8, 2), nullable=True)
+    provider_source: Mapped[str] = mapped_column(String(32), nullable=False)
+    validation_status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="accepted", server_default="accepted"
+    )
+    event_key: Mapped[str | None] = mapped_column(String(160), nullable=True, unique=True)
+
+    device: Mapped[GpsDevice | None] = relationship()
+    assignment: Mapped[TransportAssignment] = relationship()
+    vehicle: Mapped[Vehicle | None] = relationship()
+
+
+class TransportBooking(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """Sandbox/simulated transport booking tied to a transport assignment."""
+
+    __tablename__ = "transport_bookings"
+    __table_args__ = (
+        CheckConstraint(f"provider_mode IN ({_in_sql(EXECUTION_MODES)})", name="provider_mode_valid"),
+        CheckConstraint(f"status IN ({_in_sql(BOOKING_STATUSES)})", name="status_valid"),
+        Index("ix_transport_bookings_assignment_status", "assignment_id", "status"),
+    )
+
+    assignment_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("transport_assignments.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    partner_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("transport_partners.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    vehicle_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("vehicles.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    provider_id: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="simulation_sandbox", server_default="simulation_sandbox"
+    )
+    provider_mode: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="simulation", server_default="simulation"
+    )
+    internal_reference: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
+    provider_booking_reference: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="draft", server_default="draft", index=True
+    )
+    simulation_label: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="SIMULATION", server_default="SIMULATION"
+    )
+    pickup_location_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("locations.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    delivery_location_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("locations.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    scheduled_pickup_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    estimated_delivery_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    actual_pickup_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    actual_completion_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cancellation_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    failure_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(160), nullable=True, unique=True)
+    request_metadata: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    response_metadata: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
+    assignment: Mapped[TransportAssignment] = relationship()
+    partner: Mapped[TransportPartner] = relationship()
+    vehicle: Mapped[Vehicle | None] = relationship()
+    status_history: Mapped[list[TransportBookingStatusHistory]] = relationship(
+        back_populates="booking",
+        order_by="TransportBookingStatusHistory.created_at",
+        cascade="all, delete-orphan",
+    )
+
+
+class TransportBookingStatusHistory(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
+    """Append-only status transition history for transport bookings."""
+
+    __tablename__ = "transport_booking_status_history"
+    __table_args__ = (
+        CheckConstraint(f"to_status IN ({_in_sql(BOOKING_STATUSES)})", name="to_status_valid"),
+        CheckConstraint(f"actor_type IN ({_in_sql(ACTOR_TYPES)})", name="actor_type_valid"),
+    )
+
+    booking_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("transport_bookings.id", ondelete="CASCADE", name="fk_booking_hist_booking_id"),
+        nullable=False,
+        index=True,
+    )
+    from_status: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    to_status: Mapped[str] = mapped_column(String(32), nullable=False)
+    actor_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    actor_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    simulation_label: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="SIMULATION", server_default="SIMULATION"
+    )
+
+    booking: Mapped[TransportBooking] = relationship(back_populates="status_history")

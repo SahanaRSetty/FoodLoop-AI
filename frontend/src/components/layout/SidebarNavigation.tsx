@@ -5,7 +5,8 @@ import { NavLink, useLocation } from "react-router";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { primaryNav, secondaryNav, type NavItem } from "@/config/navigation";
+import { adminNavItem, primaryNav, secondaryNav, type NavItem } from "@/config/navigation";
+import { useCurrentUser } from "@/hooks/api/usePlatform";
 import { cn } from "@/lib/utils";
 
 interface SidebarNavigationProps {
@@ -126,6 +127,9 @@ function NavGroup({ item, collapsed, onNavigate, onRequestExpand }: NavGroupProp
 }
 
 export function SidebarNavigation({ collapsed, onNavigate, onRequestExpand }: SidebarNavigationProps) {
+    const currentUser = useCurrentUser();
+    const isPlatformAdmin = Boolean(currentUser.data?.roles?.includes("platform_admin"));
+
     return (
         <nav aria-label="Main navigation" className="flex min-h-0 flex-1 flex-col">
             <div className="flex-1 overflow-x-hidden overflow-y-auto p-3">
@@ -153,6 +157,11 @@ export function SidebarNavigation({ collapsed, onNavigate, onRequestExpand }: Si
                             <NavItemLink item={item} collapsed={collapsed} onNavigate={onNavigate} />
                         </li>
                     ))}
+                    {isPlatformAdmin ? (
+                        <li key={adminNavItem.id}>
+                            <NavItemLink item={adminNavItem} collapsed={collapsed} onNavigate={onNavigate} />
+                        </li>
+                    ) : null}
                 </ul>
             </div>
         </nav>

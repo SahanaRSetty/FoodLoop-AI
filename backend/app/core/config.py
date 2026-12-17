@@ -64,17 +64,29 @@ class Settings(BaseSettings):
     llm_max_retries: int = Field(default=3, ge=0, le=10)
 
     # ---------- Embeddings & RAG ----------
-    embedding_provider: Literal["deterministic", "unavailable"] = "unavailable"
+    embedding_provider: Literal["neural", "deterministic", "lexical_fallback", "unavailable"] = "neural"
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
     embedding_dim: int = Field(default=384, gt=0)
+    embedding_cache_dir: str = ""
+    embedding_batch_size: int = Field(default=32, ge=1, le=256)
+    embedding_max_concurrency: int = Field(default=2, ge=1, le=8)
     rag_chunk_size: int = Field(default=600, gt=50)
     rag_chunk_overlap: int = Field(default=80, ge=0)
     rag_top_k: int = Field(default=5, ge=1, le=25)
+    rag_similarity_threshold: float = Field(default=0.25, ge=0.0, le=1.0)
+    rag_hybrid_weight_semantic: float = Field(default=0.75, ge=0.0, le=1.0)
     orchestration_state_ttl_s: int = Field(default=86400, gt=0)
 
     # ---------- Transport and demo data ----------
     transport_mode: Literal["simulation", "live"] = "simulation"
     allow_demo_data: bool = False
+    gps_tracking_mode: Literal["simulation", "device", "manual_test"] = "simulation"
+    gps_stale_after_seconds: int = Field(default=300, ge=10)
+    gps_max_future_skew_seconds: int = Field(default=60, ge=0)
+    gps_max_age_seconds: int = Field(default=86400, ge=60)
+    gps_max_speed_kmh: float = Field(default=180.0, gt=0)
+    gps_ingest_rate_limit_per_minute: int = Field(default=120, ge=1)
+    gps_max_batch_size: int = Field(default=50, ge=1, le=200)
 
     # ---------- Verification and safety rules ----------
     verification_tolerance_pct: float = Field(default=10.0, ge=0, le=100)
@@ -94,11 +106,21 @@ class Settings(BaseSettings):
     smtp_host: str = "localhost"
     smtp_port: int = Field(default=1025, ge=1, le=65535)
     smtp_from: str = "noreply@foodloop.local"
+    smtp_use_tls: bool = False
+    smtp_username: str = ""
+    smtp_password: SecretStr = SecretStr("")
+
+    # ---------- Email Verification ----------
+    frontend_base_url: str = "http://localhost:5174"
+    email_verification_token_expire_hours: int = Field(default=24, gt=0)
+    email_verification_resend_cooldown_seconds: int = Field(default=60, ge=0)
+    email_verification_resend_max_attempts_per_hour: int = Field(default=5, gt=0)
 
     # ---------- File uploads ----------
     upload_dir: str = "./uploads"
-    max_upload_mb: int = Field(default=5, gt=0)
+    max_upload_mb: int = Field(default=10, gt=0)
     allowed_image_types: str = "image/jpeg,image/png,image/webp"
+    allowed_document_types: str = "application/pdf"
 
     # ------------------------------------------------------------------
     # Validators
@@ -148,6 +170,11 @@ class Settings(BaseSettings):
     @property
     def allowed_image_types_list(self) -> list[str]:
         return [item.strip() for item in self.allowed_image_types.split(",") if item.strip()]
+
+    @property
+    def allowed_attachment_types_list(self) -> list[str]:
+        docs = [item.strip() for item in self.allowed_document_types.split(",") if item.strip()]
+        return [*self.allowed_image_types_list, *docs]
 
     @property
     def max_upload_bytes(self) -> int:

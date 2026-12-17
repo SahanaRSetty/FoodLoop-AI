@@ -15,7 +15,7 @@ from sqlalchemy.pool import NullPool
 
 from app.core.config import get_settings
 from app.core.security import create_access_token
-from app.database.models import FoodCategory, Role, TransportPartner, UserPlatformRole, Vehicle
+from app.database.models import FoodCategory, Role, TransportPartner, User, UserPlatformRole, Vehicle
 from app.database.session import get_db
 from app.main import create_app
 
@@ -56,6 +56,8 @@ async def _make_user(
     )
     assert res.status_code == 201
     uid = uuid.UUID(res.json()["id"])
+    user_row = (await session.execute(select(User).where(User.id == uid))).scalar_one()
+    user_row.email_verified = True
     for rname in roles:
         role = (await session.execute(select(Role).where(Role.name == rname))).scalar_one()
         session.add(UserPlatformRole(user_id=uid, role_id=role.id, is_active=True))

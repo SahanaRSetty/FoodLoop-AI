@@ -28,6 +28,7 @@ from app.database.models import (
 )
 from app.schemas.matching import MatchDecisionCreate, MatchingRequestCreate
 from app.services.donations import get_donation
+from app.services.notifications import dispatch_notification_emails, notify_org_members
 
 
 def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -184,7 +185,37 @@ async def create_matching_request(
         )
 
     req.status = "completed"
+    notif_ids = await notify_org_members(
+        db,
+        organisation_id=donation.donor_organisation_id,
+        notification_type="matching_request_completed",
+        category="ngo_matching",
+        title=f"NGO matching completed: {donation.title}",
+        message=f"Generated {len(scored)} eligible NGO candidate(s) for '{donation.title}'.",
+        event_key=f"matching_request:{req.id}:completed",
+        related_entity_type="matching_request",
+        related_entity_id=req.id,
+        action_url="/donations",
+        metadata={"donation_id": str(donation.id), "candidate_count": len(scored)},
+    )
+    for _score, _dist_km, ngo, _breakdown, _rationale in scored:
+        notif_ids.extend(
+            await notify_org_members(
+                db,
+                organisation_id=ngo.organisation_id,
+                notification_type="matching_request_received",
+                category="ngo_matching",
+                title=f"New donation match opportunity: {donation.title}",
+                message=f"Your NGO matched as a candidate for donation '{donation.title}' ({donation.total_estimated_weight_kg} kg).",
+                event_key=f"matching_request:{req.id}:ngo:{ngo.id}",
+                related_entity_type="matching_request",
+                related_entity_id=req.id,
+                action_url="/donations",
+                metadata={"donation_id": str(donation.id), "ngo_profile_id": str(ngo.id)},
+            )
+        )
     await db.commit()
+    await dispatch_notification_emails(db, notif_ids)
     return await get_matching_request(db, current, req.id)
 
 
@@ -262,20 +293,53 @@ async def record_match_decision(
         )
     )
 
-    if payload.outcome == "accepted":
-        donation = (
-            await db.execute(select(Donation).where(Donation.id == req.donation_id))
-        ).scalar_one()
-        if donation.status == "matching":
-            await set_db_actor(
+    donation = (
+        await db.execute(select(Donation).where(Donation.id == req.donation_id))
+    ).scalar_one()
+    if payload.outcome == "accepted" and donation.status == "matching":
+        await set_db_actor(
+            db,
+            actor_type="user",
+            actor_user_id=current.user.id,
+            reason=payload.reason or "NGO match accepted",
+        )
+        donation.status = "matched"
+
+    ngo = (
+        await db.execute(select(NgoProfile).where(NgoProfile.id == candidate.ngo_profile_id))
+    ).scalar_one_or_none()
+    notif_ids = await notify_org_members(
+        db,
+        organisation_id=donation.donor_organisation_id,
+        notification_type="match_decision_recorded",
+        category="ngo_matching",
+        title=f"Match decision {payload.outcome}: {donation.title}",
+        message=f"NGO match candidate was {payload.outcome} for '{donation.title}'.",
+        event_key=f"match_decision:{decision.id}:donor:{payload.outcome}",
+        related_entity_type="donation",
+        related_entity_id=donation.id,
+        action_url="/donations",
+        metadata={"donation_id": str(donation.id), "outcome": payload.outcome},
+    )
+    if ngo is not None:
+        notif_ids.extend(
+            await notify_org_members(
                 db,
-                actor_type="user",
-                actor_user_id=current.user.id,
-                reason=payload.reason or "NGO match accepted",
+                organisation_id=ngo.organisation_id,
+                notification_type="match_decision_recorded",
+                category="ngo_matching",
+                title=f"Match decision {payload.outcome}: {donation.title}",
+                message=f"Your NGO match for '{donation.title}' was {payload.outcome}.",
+                event_key=f"match_decision:{decision.id}:ngo:{payload.outcome}",
+                related_entity_type="donation",
+                related_entity_id=donation.id,
+                action_url="/donations",
+                metadata={"donation_id": str(donation.id), "outcome": payload.outcome},
             )
-            donation.status = "matched"
+        )
 
     await db.commit()
+    await dispatch_notification_emails(db, notif_ids)
     await db.refresh(decision)
     return decision
 

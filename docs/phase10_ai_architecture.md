@@ -41,10 +41,21 @@
 - `POST /api/v1/orchestrations/{workflow_id}/cancel`
 - `GET /api/v1/rag/documents`
 - `POST /api/v1/rag/documents`
+- `GET /api/v1/rag/status`
+- `POST /api/v1/rag/reembed`
 - `POST /api/v1/rag/query`
 - `GET /api/v1/mcp/tools`
 - `POST /api/v1/mcp/tools/{tool_name}/execute`
 
-## 6. Test Commands & Known Limitations
+## 6. Phase 19 — Neural RAG Embeddings & Semantic Retrieval
+- **Default Embedding Model**: `sentence-transformers/all-MiniLM-L6-v2` (384-dimensional L2-normalized vectors) executed locally on CPU via `fastembed` (`onnxruntime`), matching `knowledge_chunks.embedding Vector(384)`.
+- **Vector Index**: Alembic migration `0012_rag_vector_index` adds an HNSW cosine-similarity index (`ix_knowledge_chunks_embedding_hnsw` with `vector_cosine_ops`) on `knowledge_chunks.embedding`.
+- **Provider Abstraction & Caching**: `NeuralEmbeddingProvider` caches the loaded ONNX model singleton, caches recent query embeddings in memory (256-entry FIFO), and bounds CPU inference concurrency with `asyncio.Semaphore` and `asyncio.to_thread`.
+- **Model Isolation & Re-embedding**: `retrieve_passages` filters pgvector queries to `KnowledgeChunk.embedding_model == provider.model_name` so different vector spaces are never mixed. `POST /api/v1/rag/reembed` (admin/operator/human_reviewer) safely re-embeds missing or stale chunks in batches.
+- **Hybrid Ranking & Fallback**: Semantic cosine similarity is filtered by `RAG_SIMILARITY_THRESHOLD` (default `0.25`) and combined with lexical overlap (`RAG_HYBRID_WEIGHT_SEMANTIC=0.75`). If the neural provider is unavailable or no chunks match the active model, retrieval falls back transparently to `lexical_fallback` and discloses this in the API and UI.
+- **Safety Boundaries**: Retrieved passages and similarity scores are informational only; RAG never certifies food as safe and human safety review remains mandatory.
+
+## 7. Test Commands & Known Limitations
 - Run Phase 10 tests: `pytest tests/unit/test_phase10_llm_rag_mcp.py tests/integration/test_phase10_orchestration_rag_mcp.py -q`
-- **Limitations**: Neural sentence-transformer embeddings are not bundled in Phase 10 (`EMBEDDING_PROVIDER=unavailable` defaults to `lexical_fallback`; `EMBEDDING_PROVIDER=deterministic` enables hash-based pgvector indexing for tests).
+- Run Phase 19 neural RAG tests: `pytest tests/unit/test_neural_embeddings.py tests/integration/test_phase19_neural_rag.py -q`
+- **Limitations**: Local CPU model weights are downloaded from Hugging Face on first use (or loaded from `EMBEDDING_CACHE_DIR` if pre-cached). Set `EMBEDDING_PROVIDER=unavailable` or `lexical_fallback` in offline environments without cached weights.

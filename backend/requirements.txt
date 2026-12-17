@@ -20,3 +20,4 @@ PyJWT>=2.8,<3.0
 langgraph>=1.0,<2.0
 anthropic>=0.40,<3.0
 mcp>=1.0,<3.0
+fastembed>=0.10,<1.0

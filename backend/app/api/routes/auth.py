@@ -1,4 +1,4 @@
-"""Authentication endpoints: register, login, logout, and current-user."""
+"""Authentication endpoints: register, email verification, login, logout, and current-user."""
 
 from __future__ import annotations
 
@@ -10,22 +10,62 @@ from app.database.session import get_db
 from app.schemas.auth import (
     LoginRequest,
     RegisterRequest,
+    RegisterResponse,
+    ResendVerificationRequest,
+    ResendVerificationResponse,
     TokenResponse,
     UserProfileResponse,
+    VerificationStatusResponse,
+    VerifyEmailRequest,
+    VerifyEmailResponse,
 )
 from app.schemas.common import MessageResponse
-from app.services.auth import authenticate_user, logout_user_token, register_user
+from app.services.auth import (
+    authenticate_user,
+    get_verification_status,
+    logout_user_token,
+    register_user,
+    resend_verification_email,
+    to_user_profile,
+    verify_email_token,
+)
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 
-@router.post("/register", response_model=UserProfileResponse, status_code=status.HTTP_201_CREATED)
+@router.post("/register", response_model=RegisterResponse, status_code=status.HTTP_201_CREATED)
 async def register(
     payload: RegisterRequest,
     db: AsyncSession = Depends(get_db),
-) -> UserProfileResponse:
-    """Register a new platform user account."""
+) -> RegisterResponse:
+    """Register a new platform user account with email verification pending."""
     return await register_user(db, payload)
+
+
+@router.post("/verify-email", response_model=VerifyEmailResponse)
+async def verify_email(
+    payload: VerifyEmailRequest,
+    db: AsyncSession = Depends(get_db),
+) -> VerifyEmailResponse:
+    """Verify a user's email address using a single-use verification token."""
+    return await verify_email_token(db, payload.token)
+
+
+@router.post("/resend-verification", response_model=ResendVerificationResponse)
+async def resend_verification(
+    payload: ResendVerificationRequest,
+    db: AsyncSession = Depends(get_db),
+) -> ResendVerificationResponse:
+    """Resend an email verification link with rate limiting and anti-enumeration."""
+    return await resend_verification_email(db, payload.email)
+
+
+@router.get("/verification-status", response_model=VerificationStatusResponse)
+async def verification_status(
+    current: AuthenticatedUser = Depends(get_current_user),
+) -> VerificationStatusResponse:
+    """Return the authenticated user's email verification status."""
+    return await get_verification_status(current.user)
 
 
 @router.post("/login", response_model=TokenResponse)
@@ -51,17 +91,4 @@ async def get_me(
     current: AuthenticatedUser = Depends(get_current_user),
 ) -> UserProfileResponse:
     """Return the authenticated user's profile and active roles."""
-    user = current.user
-    return UserProfileResponse(
-        id=user.id,
-        email=user.email,
-        full_name=user.full_name,
-        phone=user.phone,
-        is_active=user.is_active,
-        is_verified=user.is_verified,
-        is_demo=user.is_demo,
-        roles=sorted(current.roles),
-        last_login_at=user.last_login_at,
-        created_at=user.created_at,
-        updated_at=user.updated_at,
-    )
+    return to_user_profile(current.user, sorted(current.roles))

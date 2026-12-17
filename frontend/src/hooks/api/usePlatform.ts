@@ -100,8 +100,27 @@ export interface UserProfileRecord {
     phone: string | null;
     is_active: boolean;
     is_verified: boolean;
+    email_verified?: boolean;
+    email_verified_at?: string | null;
     is_demo?: boolean;
     roles: string[];
+}
+
+export interface RegisterResponseRecord extends UserProfileRecord {
+    verification_required: boolean;
+    verification_email_sent: boolean;
+    message: string;
+}
+
+export interface VerifyEmailResponseRecord {
+    verified: boolean;
+    message: string;
+    email_verified_at: string | null;
+}
+
+export interface ResendVerificationResponseRecord {
+    email_sent: boolean;
+    message: string;
 }
 
 export interface LlmRuntimeStatus {
@@ -235,7 +254,30 @@ const USER_SCOPED_QUERY_PREFIXES = new Set([
     "agents",
     "organisations",
     "llm",
+    "notifications",
+    "admin",
 ]);
+
+export function useRegister() {
+    return useMutation({
+        mutationFn: (payload: { email: string; full_name: string; password: string; phone?: string }) =>
+            apiClient.post<RegisterResponseRecord>("/api/v1/auth/register", payload),
+    });
+}
+
+export function useVerifyEmail() {
+    return useMutation({
+        mutationFn: (payload: { token: string }) =>
+            apiClient.post<VerifyEmailResponseRecord>("/api/v1/auth/verify-email", payload),
+    });
+}
+
+export function useResendVerification() {
+    return useMutation({
+        mutationFn: (payload: { email: string }) =>
+            apiClient.post<ResendVerificationResponseRecord>("/api/v1/auth/resend-verification", payload),
+    });
+}
 
 export function useLogin() {
     const qc = useQueryClient();

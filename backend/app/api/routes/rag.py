@@ -8,15 +8,41 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.dependencies.auth import AuthenticatedUser, get_current_user, require_roles
 from app.database.session import get_db
 from app.rag.ingestion.pipeline import ingest_document
-from app.rag.knowledge_base.service import list_knowledge_documents, query_knowledge_base
+from app.rag.knowledge_base.service import (
+    get_rag_status,
+    list_knowledge_documents,
+    query_knowledge_base,
+    reembed_knowledge_base,
+)
 from app.schemas.rag import (
     KnowledgeDocumentCreate,
     KnowledgeDocumentResponse,
     RagQueryRequest,
     RagQueryResponse,
+    RagStatusResponse,
+    ReembedResponse,
 )
 
 router = APIRouter(prefix="/rag", tags=["RAG Knowledge Base"])
+
+
+@router.get("/status", response_model=RagStatusResponse)
+async def rag_status(
+    current: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> RagStatusResponse:
+    """Return active embedding provider status and knowledge chunk coverage."""
+    _ = current
+    return await get_rag_status(db)
+
+
+@router.post("/reembed", response_model=ReembedResponse)
+async def reembed_documents(
+    current: AuthenticatedUser = Depends(require_roles("admin", "operator", "human_reviewer")),
+    db: AsyncSession = Depends(get_db),
+) -> ReembedResponse:
+    """Re-embed active knowledge chunks that have missing or stale embeddings."""
+    return await reembed_knowledge_base(db, current)
 
 
 @router.get("/documents", response_model=list[KnowledgeDocumentResponse])

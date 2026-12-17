@@ -24,6 +24,7 @@ from app.schemas.tracking import (
     TrackingTimelineItem,
 )
 from app.services.logistics import get_transport_assignment
+from app.services.notifications import dispatch_notification_emails, notify_org_members
 
 _EVENT_TO_STATUS: dict[str, str] = {
     "picked_up": "picked_up",
@@ -101,11 +102,33 @@ async def record_tracking_event(
     )
 
     try:
+        await db.flush()
+        notif_ids: list[uuid.UUID] = []
+        if payload.event_type in ("picked_up", "delivered"):
+            sim_prefix = "SIMULATION: " if assignment.execution_mode == "simulation" else ""
+            notif_ids = await notify_org_members(
+                db,
+                organisation_id=donation.donor_organisation_id,
+                notification_type=f"transport_{payload.event_type}",
+                category="logistics",
+                title=f"{sim_prefix}Shipment {payload.event_type.replace('_', ' ')}: {donation.title}",
+                message=f"{sim_prefix}Tracking event '{payload.event_type}' recorded for '{donation.title}'.",
+                event_key=f"tracking:{assignment.id}:{payload.event_type}",
+                related_entity_type="transport_assignment",
+                related_entity_id=assignment.id,
+                action_url="/logistics",
+                metadata={
+                    "donation_id": str(donation.id),
+                    "assignment_id": str(assignment.id),
+                    "execution_mode": assignment.execution_mode,
+                },
+            )
         await db.commit()
     except DBAPIError as exc:
         await db.rollback()
         raise ConflictError(f"Invalid tracking transition: {exc.orig}") from exc
 
+    await dispatch_notification_emails(db, notif_ids)
     return await get_assignment_tracking(db, current, assignment.id)
 
 

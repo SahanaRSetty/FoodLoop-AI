@@ -132,3 +132,39 @@ For production, use managed PostgreSQL 16 (`pgvector`) and managed Redis 7 with 
 - **Transport & Tracking:** `TRANSPORT_MODE=simulation` is the default and only implemented carrier mode. Simulated assignments are always labelled `SIMULATION`, use event-based tracking (no live GPS), and **never** count toward verified real-world impact metrics (enforced by service logic and PostgreSQL triggers).
 - **Proof-of-Delivery & Safety Evidence Attachments:** Currently metadata-only references (with `..` traversal blocked). Binary object storage (S3/GCS) must be integrated before accepting file uploads in production.
 - **Food Safety & Human Gates:** Automated AI/LLM assessments can never emit `"safe"` or approve donations; human `human_reviewer` and `verifier` approvals remain mandatory.
+
+## Email Verification & SMTP Configuration
+
+- **Workflow:** Newly registered accounts start with `email_verified = false` and cannot sign in (`403 email_not_verified`) until they confirm ownership of their email address via `/verify-email?token=...`. Pre-existing accounts migrated before `0009` are backfilled as `email_verified = true`.
+- **Token Security:** Verification tokens are generated with `secrets.token_urlsafe(32)`, stored only as SHA-256 hex digests in `email_verification_tokens`, single-use (`used_at`), and expire after `EMAIL_VERIFICATION_TOKEN_EXPIRE_HOURS` (default `24` hours). Resending revokes any prior unused tokens for that user.
+- **Resend Rate Limiting & Anti-Enumeration:** `POST /api/v1/auth/resend-verification` enforces a per-email cooldown (`EMAIL_VERIFICATION_RESEND_COOLDOWN_SECONDS`, default `60`s) and hourly limit (`EMAIL_VERIFICATION_RESEND_MAX_ATTEMPTS_PER_HOUR`, default `5`), returning a generic `200` message regardless of whether an account exists.
+- **API Endpoints:**
+  - `POST /api/v1/auth/register` — Creates unverified account, issues token, sends verification email.
+  - `POST /api/v1/auth/verify-email` — Consumes token and sets `email_verified = true`.
+  - `POST /api/v1/auth/resend-verification` — Revokes prior tokens and sends a fresh link.
+  - `GET /api/v1/auth/verification-status` — Returns authenticated user's verification status.
+- **Local Mailpit Testing:** Local development uses `SMTP_HOST=localhost`, `SMTP_PORT=1025`, and `FRONTEND_BASE_URL=http://localhost:5174`, with captured emails viewable at `http://localhost:8025`. Mailpit is for local testing only; configure an authenticated TLS SMTP relay (`SMTP_USE_TLS=true`, `SMTP_USERNAME`, `SMTP_PASSWORD`) before production use.
+
+## Notification System (Phase 17)
+
+- **Architecture:** Persistent `notifications` and `notification_preferences` tables (migration `0010`) created atomically within domain service transactions (`donations`, `safety`, `ngos`, `matching`, `logistics`, `tracking`, `verification`, `auth`, and `orchestrator`). Duplicate events are prevented via a unique `(recipient_user_id, event_key)` constraint.
+- **Categories:** `donations`, `food_safety`, `ngo_matching`, `logistics`, `verification`, `ai_agents`, `account`.
+- **API Endpoints:**
+  - `GET /api/v1/notifications` — Paginated list with `category` and `unread_only` filters.
+  - `GET /api/v1/notifications/unread-count` — Current user's unread count (polled every 30s and on window focus when signed in).
+  - `PATCH /api/v1/notifications/{notification_id}/read` & `PATCH /api/v1/notifications/read-all` — Mark single or all notifications read.
+  - `DELETE /api/v1/notifications/{notification_id}` — Dismiss notification.
+  - `GET /api/v1/notifications/preferences` & `PUT /api/v1/notifications/preferences` — Manage in-app, email, and category toggles.
+- **Email Behaviour & Preferences:** In-app notifications are enabled by default; **email notifications are disabled by default** (`email_enabled = false`) for private demo safety. Emails are sent via Mailpit (`localhost:1025`) only when the user has a verified email (`email_verified = true`), explicitly enables `email_enabled`, and has the category enabled (critical `account` security events are never suppressed). SMTP failures retain the in-app notification without falsely marking `email_sent = true`.
+
+## Binary Attachment Storage (Phase 18)
+
+- **Storage Architecture:** Files are stored privately on the local filesystem under `UPLOAD_DIR` (default `./uploads` inside `backend/`, excluded from Git via `.gitignore` and never served as static public URLs). A `StorageBackend` protocol in `backend/app/services/storage.py` abstracts file operations so object storage can be added later without changing domain logic.
+- **Validation & Security:** Supports PDF (`%PDF-`), JPEG, PNG, and WebP up to `MAX_UPLOAD_MB` (default `10` MB), enforced via chunked streaming and magic-byte signature verification (mismatching extensions/MIME types, empty files, executables, and HTML/scripts are rejected). Storage keys are UUID-generated (`{category}/{yyyy}/{mm}/{uuid}.{ext}`) and SHA-256 checksums are recorded in `attachments` (migration `0011`). Malware scanning is not implemented.
+- **API Endpoints:**
+  - `POST /api/v1/attachments/upload` (`multipart/form-data`: `file`, `related_entity_type`, `related_entity_id`, `category`)
+  - `GET /api/v1/attachments/{attachment_id}` (metadata only; no physical paths)
+  - `GET /api/v1/attachments/{attachment_id}/download` (authenticated binary download with `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`)
+  - `DELETE /api/v1/attachments/{attachment_id}` (soft-delete + post-commit file removal)
+  - `GET /api/v1/safety-evidence/{evidence_id}/attachments` & `GET /api/v1/delivery-confirmations/{confirmation_id}/attachments`
+- **Access Control & Backup:** Only authorised donor org members, assigned NGO org members, or `admin`/`operator`/`human_reviewer`/`verifier`/`logistics_coordinator` roles can access entity attachments. Back up both PostgreSQL (`attachments` metadata) and `UPLOAD_DIR` together to preserve evidence integrity.

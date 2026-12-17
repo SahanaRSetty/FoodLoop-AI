@@ -33,6 +33,11 @@ from app.schemas.ngos import (
     NgoVerificationCreate,
     NgoVerificationUpdate,
 )
+from app.services.notifications import (
+    dispatch_notification_emails,
+    notify_org_members,
+    notify_role_holders,
+)
 
 
 async def _get_ngo_or_404(db: AsyncSession, ngo_id: uuid.UUID) -> NgoProfile:
@@ -168,7 +173,24 @@ async def submit_ngo_verification(
         review_notes=payload.review_notes,
     )
     db.add(verif)
+    await db.flush()
+    notif_ids = await notify_role_holders(
+        db,
+        role_names=("verifier",),
+        exclude_user_id=current.user.id,
+        organisation_id=ngo.organisation_id,
+        notification_type="ngo_verification_submitted",
+        category="ngo_matching",
+        title="NGO verification submitted",
+        message="A new NGO verification request has been submitted for review.",
+        event_key=f"ngo_verification:{verif.id}:submitted",
+        related_entity_type="ngo_verification",
+        related_entity_id=verif.id,
+        action_url="/ngo-network",
+        metadata={"ngo_profile_id": str(ngo.id), "verification_id": str(verif.id)},
+    )
     await db.commit()
+    await dispatch_notification_emails(db, notif_ids)
     await db.refresh(verif)
     return verif
 
@@ -225,7 +247,21 @@ async def update_ngo_verification_status(
     elif payload.status in ("rejected", "suspended", "expired"):
         ngo.is_verified = False
 
+    notif_ids = await notify_org_members(
+        db,
+        organisation_id=ngo.organisation_id,
+        notification_type="ngo_verification_reviewed",
+        category="ngo_matching",
+        title=f"NGO verification {payload.status}",
+        message=f"Your NGO verification status was updated to '{payload.status}'.",
+        event_key=f"ngo_verification:{verif.id}:status:{payload.status}",
+        related_entity_type="ngo_verification",
+        related_entity_id=verif.id,
+        action_url="/ngo-network",
+        metadata={"ngo_profile_id": str(ngo.id), "status": payload.status},
+    )
     await db.commit()
+    await dispatch_notification_emails(db, notif_ids)
     await db.refresh(verif)
     return verif
 

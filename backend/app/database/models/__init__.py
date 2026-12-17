@@ -3,6 +3,7 @@
 Importing this package registers all 41 tables in `Base.metadata`.
 """
 
+from app.database.models.attachments import Attachment
 from app.database.models.audit import AuditEvent, StatusTransition
 from app.database.models.donations import (
     Donation,
@@ -11,7 +12,13 @@ from app.database.models.donations import (
     FoodCategory,
 )
 from app.database.models.exceptions import OperationalException
-from app.database.models.identity import Role, RolePermission, User, UserPlatformRole
+from app.database.models.identity import (
+    EmailVerificationToken,
+    Role,
+    RolePermission,
+    User,
+    UserPlatformRole,
+)
 from app.database.models.impact import (
     ImpactAssumptionSet,
     ImpactEstimate,
@@ -19,8 +26,12 @@ from app.database.models.impact import (
 )
 from app.database.models.logistics import (
     AssignmentStatusHistory,
+    GpsDevice,
+    GpsLocationRecord,
     PickupPlan,
     TransportAssignment,
+    TransportBooking,
+    TransportBookingStatusHistory,
     TransportPartner,
     TransportSimulationRecord,
     Vehicle,
@@ -30,6 +41,7 @@ from app.database.models.matching import (
     MatchingCandidate,
     MatchingRequest,
 )
+from app.database.models.notifications import Notification, NotificationPreference
 from app.database.models.organisations import (
     DonorProfile,
     Location,
@@ -59,6 +71,7 @@ from app.database.models.verification import (
 
 __all__ = [
     "AssignmentStatusHistory",
+    "Attachment",
     "AuditEvent",
     "DeliveryConfirmation",
     "DistributionVerification",
@@ -66,6 +79,7 @@ __all__ = [
     "DonationItem",
     "DonationStatusHistory",
     "DonorProfile",
+    "EmailVerificationToken",
     "FoodCategory",
     "ImpactAssumptionSet",
     "ImpactEstimate",
@@ -81,6 +95,8 @@ __all__ = [
     "NgoProfile",
     "NgoServiceArea",
     "NgoVerification",
+    "Notification",
+    "NotificationPreference",
     "OperationalException",
     "Organisation",
     "OrganisationMembership",

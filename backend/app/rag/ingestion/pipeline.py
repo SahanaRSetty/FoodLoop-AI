@@ -86,10 +86,16 @@ async def ingest_document(
         chunk_overlap=settings.rag_chunk_overlap,
     )
     provider = embedding_provider or get_embedding_provider()
-    vectors = await provider.embed_texts(chunks) if (provider.is_available and chunks) else None
+    vectors = await provider.embed_documents(chunks) if (provider.is_available and chunks) else None
+    if vectors is not None and len(vectors) != len(chunks):
+        vectors = None
 
     for idx, content in enumerate(chunks):
         vec = vectors[idx] if vectors is not None else None
+        if vec is not None and len(vec) != settings.embedding_dim:
+            raise ValueError(
+                f"Embedding dimension mismatch: expected {settings.embedding_dim}, got {len(vec)}"
+            )
         db.add(
             KnowledgeChunk(
                 document_id=doc.id,
@@ -111,3 +117,74 @@ async def ingest_document(
     await db.commit()
     await db.refresh(doc)
     return doc
+
+
+async def reembed_stale_documents(
+    db: AsyncSession,
+    *,
+    embedding_provider: EmbeddingProvider | None = None,
+    batch_size: int | None = None,
+) -> dict[str, object]:
+    """Re-embed active knowledge chunks that lack embeddings or use a different model."""
+    settings = get_settings()
+    provider = embedding_provider or get_embedding_provider()
+    if not provider.is_available or not provider.model_name:
+        return {
+            "provider": provider.provider_name,
+            "model": provider.model_name,
+            "documents_processed": 0,
+            "chunks_reembedded": 0,
+            "chunks_failed": 0,
+            "status_message": provider.status_message,
+        }
+
+    stmt = (
+        select(KnowledgeChunk)
+        .join(KnowledgeDocument, KnowledgeDocument.id == KnowledgeChunk.document_id)
+        .where(
+            KnowledgeDocument.is_active.is_(True),
+            (KnowledgeChunk.embedding.is_(None)) | (KnowledgeChunk.embedding_model != provider.model_name),
+        )
+        .order_by(KnowledgeChunk.document_id, KnowledgeChunk.chunk_index)
+    )
+    stale_chunks = list((await db.execute(stmt)).scalars().all())
+    if not stale_chunks:
+        return {
+            "provider": provider.provider_name,
+            "model": provider.model_name,
+            "documents_processed": 0,
+            "chunks_reembedded": 0,
+            "chunks_failed": 0,
+            "status_message": "All active knowledge chunks already match the active embedding model.",
+        }
+
+    effective_batch = max(1, batch_size or settings.embedding_batch_size)
+    doc_ids = set()
+    chunks_reembedded = 0
+    chunks_failed = 0
+
+    for start in range(0, len(stale_chunks), effective_batch):
+        batch = stale_chunks[start : start + effective_batch]
+        texts = [c.content for c in batch]
+        vectors = await provider.embed_documents(texts)
+        if not vectors or len(vectors) != len(batch):
+            chunks_failed += len(batch)
+            continue
+        for chunk, vec in zip(batch, vectors, strict=True):
+            if len(vec) != settings.embedding_dim:
+                chunks_failed += 1
+                continue
+            chunk.embedding = vec
+            chunk.embedding_model = provider.model_name
+            doc_ids.add(chunk.document_id)
+            chunks_reembedded += 1
+
+    await db.commit()
+    return {
+        "provider": provider.provider_name,
+        "model": provider.model_name,
+        "documents_processed": len(doc_ids),
+        "chunks_reembedded": chunks_reembedded,
+        "chunks_failed": chunks_failed,
+        "status_message": f"Re-embedded {chunks_reembedded} chunk(s) using {provider.model_name}.",
+    }

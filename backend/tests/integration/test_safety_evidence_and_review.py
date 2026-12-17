@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from app.core.config import get_settings
-from app.database.models import AuditEvent, FoodCategory, Role, UserPlatformRole
+from app.database.models import AuditEvent, FoodCategory, Role, User, UserPlatformRole
 from app.database.session import get_db
 from app.main import create_app
 
@@ -44,13 +44,18 @@ async def safety_client() -> AsyncIterator[tuple[AsyncClient, AsyncSession]]:
     await engine.dispose()
 
 
-async def _register_and_login(client: AsyncClient, email: str, full_name: str) -> tuple[str, str]:
+async def _register_and_login(
+    client: AsyncClient, session: AsyncSession, email: str, full_name: str
+) -> tuple[str, str]:
     reg = await client.post(
         "/api/v1/auth/register",
         json={"email": email, "full_name": full_name, "password": "StrongPassword123!"},
     )
     assert reg.status_code == 201, reg.text
     user_id = reg.json()["id"]
+    user_row = (await session.execute(select(User).where(User.id == uuid.UUID(user_id)))).scalar_one()
+    user_row.email_verified = True
+    await session.flush()
 
     login = await client.post(
         "/api/v1/auth/login",
@@ -73,10 +78,10 @@ async def test_fssai_sources_item_safety_update_evidence_and_human_review(
     client, session = safety_client
     suffix = uuid.uuid4().hex[:8]
 
-    donor_id, donor_tok = await _register_and_login(client, f"donor-{suffix}@example.com", "Donor User")
-    other_id, other_tok = await _register_and_login(client, f"other-{suffix}@example.com", "Other User")
+    donor_id, donor_tok = await _register_and_login(client, session, f"donor-{suffix}@example.com", "Donor User")
+    other_id, other_tok = await _register_and_login(client, session, f"other-{suffix}@example.com", "Other User")
     reviewer_id, reviewer_tok = await _register_and_login(
-        client, f"reviewer-{suffix}@example.com", "Reviewer User"
+        client, session, f"reviewer-{suffix}@example.com", "Reviewer User"
     )
     await _grant_role(session, reviewer_id, "human_reviewer")
     await _grant_role(session, donor_id, "human_reviewer")  # Even with role, self-review must fail

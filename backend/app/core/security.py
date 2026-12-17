@@ -19,7 +19,9 @@ logger = logging.getLogger(__name__)
 
 _password_hasher = PasswordHasher()
 _REVOKED_KEY_PREFIX = "auth:revoked_jti:"
+_USER_REVOKED_BEFORE_PREFIX = "auth:user_revoked_before:"
 _local_revoked_jtis: set[str] = set()
+_local_user_revoked_before: dict[str, int] = {}
 
 
 def hash_password(plain_password: str) -> str:
@@ -115,3 +117,40 @@ async def is_token_revoked(jti: str) -> bool:
         return False
     finally:
         await client.aclose()
+
+
+async def revoke_user_sessions(user_id: uuid.UUID, revoked_at_ts: int | None = None) -> None:
+    """Revoke all access tokens issued at or before `revoked_at_ts` for a user."""
+    settings = get_settings()
+    cutoff = revoked_at_ts if revoked_at_ts is not None else int(datetime.now(timezone.utc).timestamp())
+    uid_str = str(user_id)
+    _local_user_revoked_before[uid_str] = max(cutoff, _local_user_revoked_before.get(uid_str, 0))
+    ttl_seconds = max(60, settings.access_token_expire_minutes * 60)
+    client = create_redis_client()
+    try:
+        await client.setex(f"{_USER_REVOKED_BEFORE_PREFIX}{uid_str}", ttl_seconds, str(cutoff))
+    except Exception:
+        logger.warning("Redis unavailable while revoking user sessions; using process-local cutoff")
+    finally:
+        await client.aclose()
+
+
+async def is_user_session_revoked(user_id: uuid.UUID, token_iat: Any) -> bool:
+    """Return True if the user's sessions were revoked at or after the token's `iat`."""
+    if not isinstance(token_iat, (int, float)):
+        return False
+    iat_int = int(token_iat)
+    uid_str = str(user_id)
+    local_cutoff = _local_user_revoked_before.get(uid_str)
+    if local_cutoff is not None and iat_int <= local_cutoff:
+        return True
+    client = create_redis_client()
+    try:
+        val = await client.get(f"{_USER_REVOKED_BEFORE_PREFIX}{uid_str}")
+        if val is not None and iat_int <= int(val):
+            return True
+    except Exception:
+        return False
+    finally:
+        await client.aclose()
+    return False

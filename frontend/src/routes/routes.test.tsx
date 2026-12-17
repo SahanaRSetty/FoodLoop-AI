@@ -230,7 +230,7 @@ describe("shell accessibility and honesty", () => {
         renderApp("/donations");
         expect(await screen.findByText("SIMULATION")).toBeInTheDocument();
         expect(screen.getByRole("textbox", { name: "Search" })).toBeDisabled();
-        expect(screen.getByRole("button", { name: "Notifications (not yet available)" }).textContent).toBe("");
+        expect(screen.getByRole("button", { name: "Notifications (sign in required)" }).textContent).toBe("");
         expect(screen.getByRole("button", { name: "Account menu (not signed in)" })).toBeInTheDocument();
     });
 

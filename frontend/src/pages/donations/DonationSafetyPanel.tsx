@@ -2,6 +2,7 @@ import { AlertTriangle, CheckCircle2, ClipboardCheck, FileText, ShieldCheck } fr
 import { useEffect, useState, type FormEvent } from "react";
 
 import { Badge } from "@/components/ui/badge";
+import { AttachmentManager } from "@/components/shared/AttachmentManager";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -361,6 +362,12 @@ export function DonationSafetyPanel({
                                 {ev.file_path ? (
                                     <div className="text-muted-foreground truncate">Ref: {ev.file_path}</div>
                                 ) : null}
+                                <AttachmentManager
+                                    entityType="safety_evidence"
+                                    entityId={ev.id}
+                                    category="safety_document"
+                                    label="Safety files"
+                                />
                             </li>
                         ))}
                     </ul>

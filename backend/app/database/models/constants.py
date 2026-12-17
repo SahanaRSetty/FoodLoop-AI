@@ -7,6 +7,7 @@ ACTOR_TYPES: tuple[str, ...] = ("user", "agent", "system", "webhook")
 
 # Identity & access control
 PLATFORM_ROLES: tuple[str, ...] = (
+    "platform_admin",
     "admin",
     "human_reviewer",
     "operator",
@@ -164,6 +165,43 @@ ASSIGNMENT_TRANSITIONS: dict[str, tuple[str, ...]] = {
     "en_route_pickup": ("picked_up", "failed", "cancelled"),
     "picked_up": ("in_transit", "failed", "cancelled"),
     "in_transit": ("delivered", "failed", "cancelled"),
+}
+
+# Transport bookings (Phase 22)
+BOOKING_STATUSES: tuple[str, ...] = (
+    "draft",
+    "requested",
+    "confirmed",
+    "driver_assigned",
+    "vehicle_assigned",
+    "pickup_in_progress",
+    "in_transit",
+    "completed",
+    "cancel_requested",
+    "cancelled",
+    "failed",
+)
+
+BOOKING_TERMINAL_STATUSES: frozenset[str] = frozenset({"completed", "cancelled"})
+
+BOOKING_TRANSITIONS: dict[str, tuple[str, ...]] = {
+    "draft": ("requested", "cancelled", "failed"),
+    "requested": ("confirmed", "cancel_requested", "cancelled", "failed"),
+    "confirmed": (
+        "driver_assigned",
+        "vehicle_assigned",
+        "pickup_in_progress",
+        "in_transit",
+        "cancel_requested",
+        "cancelled",
+        "failed",
+    ),
+    "driver_assigned": ("vehicle_assigned", "pickup_in_progress", "in_transit", "cancel_requested", "cancelled", "failed"),
+    "vehicle_assigned": ("pickup_in_progress", "in_transit", "cancel_requested", "cancelled", "failed"),
+    "pickup_in_progress": ("in_transit", "cancel_requested", "cancelled", "failed"),
+    "in_transit": ("completed", "cancel_requested", "cancelled", "failed"),
+    "cancel_requested": ("cancelled", "failed"),
+    "failed": ("requested", "cancelled"),
 }
 
 # Distribution verification

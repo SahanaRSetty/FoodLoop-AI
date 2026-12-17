@@ -13,6 +13,7 @@ import {
     useRegisteredAgents,
     type AgentExecutionRecord,
 } from "@/hooks/api/usePlatform";
+import { KnowledgeSearchPanel } from "@/pages/agents/KnowledgeSearchPanel";
 
 const AGENT_TITLES: Record<string, string> = {
     surplus_food_analysis: "Surplus Food Analysis",
@@ -169,6 +170,8 @@ export function AgentsControlCenterPage({ initialAgentId }: AgentsControlCenterP
                     )}
                 </CardContent>
             </Card>
+
+            <KnowledgeSearchPanel />
         </PageContainer>
     );
 }

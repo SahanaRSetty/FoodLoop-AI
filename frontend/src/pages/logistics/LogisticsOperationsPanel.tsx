@@ -2,6 +2,7 @@ import { ClipboardCheck, Route, Truck } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 
 import { Badge } from "@/components/ui/badge";
+import { AttachmentManager } from "@/components/shared/AttachmentManager";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -60,6 +61,7 @@ export function LogisticsOperationsPanel({
     const [podNotes, setPodNotes] = useState("");
     const [podMsg, setPodMsg] = useState<string | null>(null);
     const [podErr, setPodErr] = useState<string | null>(null);
+    const [lastConfirmationId, setLastConfirmationId] = useState<string | null>(null);
 
     const vehiclesQuery = useVehicles(partnerId || undefined, Boolean(partnerId));
     const createPlan = useCreatePickupPlan();
@@ -170,6 +172,7 @@ export function LogisticsOperationsPanel({
                         ? "SIMULATION delivery — excluded from verified impact metrics."
                         : podNotes.trim() || null,
             });
+            setLastConfirmationId(conf.id);
             setPodMsg(`Submitted verification ${verif.id.slice(0, 8)} (${verif.status}) for human review.`);
         } catch (err) {
             setPodErr(err instanceof Error ? err.message : "Failed to submit delivery confirmation.");
@@ -371,6 +374,19 @@ export function LogisticsOperationsPanel({
                             {createConfirmation.isPending || createVerification.isPending ? "Submitting…" : "Record POD & Request Verification"}
                         </Button>
                     </form>
+                    {lastConfirmationId ? (
+                        <AttachmentManager
+                            entityType="delivery_confirmation"
+                            entityId={lastConfirmationId}
+                            category="delivery_photo"
+                            allowedCategories={[
+                                { value: "delivery_photo", label: "Delivery photo" },
+                                { value: "pickup_photo", label: "Pickup photo" },
+                                { value: "supporting_document", label: "Supporting document" },
+                            ]}
+                            label="Proof-of-delivery files"
+                        />
+                    ) : null}
                 </CardContent>
             </Card>
         </div>

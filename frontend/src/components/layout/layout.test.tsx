@@ -141,20 +141,143 @@ describe("SimulationBadge", () => {
 });
 
 describe("NotificationButton", () => {
-    it("has an accessible name and no count", () => {
-        renderWithProviders(<NotificationButton />);
-        const button = screen.getByRole("button", { name: "Notifications (not yet available)" });
-        expect(button.textContent).toBe("");
-    });
-
-    it("opens by keyboard to an honest empty state and closes with Escape", async () => {
+    it("shows sign-in prompt when unauthenticated and opens/closes by keyboard", async () => {
         const user = userEvent.setup();
         renderWithProviders(<NotificationButton />);
+        const button = screen.getByRole("button", { name: "Notifications (sign in required)" });
+        expect(button).toBeInTheDocument();
+
         await user.tab();
         await user.keyboard("{Enter}");
-        expect(await screen.findByText("Notifications not yet available")).toBeInTheDocument();
+        expect(await screen.findByText("Sign in to view notifications")).toBeInTheDocument();
         await user.keyboard("{Escape}");
-        await waitFor(() => expect(screen.queryByText("Notifications not yet available")).not.toBeInTheDocument());
+        await waitFor(() =>
+            expect(screen.queryByText("Sign in to view notifications")).not.toBeInTheDocument(),
+        );
+    });
+
+    it("renders unread badge, filters by category, marks read, marks all read, and dismisses", async () => {
+        const user = userEvent.setup({ pointerEventsCheck: 0 });
+        let unreadCount = 2;
+        let items = [
+            {
+                id: "n1",
+                recipient_user_id: "u1",
+                organisation_id: "org-1",
+                notification_type: "donation_created",
+                category: "donations",
+                title: "New donation created",
+                message: "Evening Bread created.",
+                related_entity_type: "donation",
+                related_entity_id: "d1",
+                action_url: "/donations",
+                metadata: null,
+                is_read: false,
+                read_at: null,
+                email_sent: false,
+                email_sent_at: null,
+                created_at: "2026-12-17T06:00:00Z",
+                updated_at: "2026-12-17T06:00:00Z",
+            },
+            {
+                id: "n2",
+                recipient_user_id: "u1",
+                organisation_id: null,
+                notification_type: "safety_review_required",
+                category: "food_safety",
+                title: "Safety review needed",
+                message: "Awaiting human reviewer.",
+                related_entity_type: "donation",
+                related_entity_id: "d1",
+                action_url: "/donations",
+                metadata: null,
+                is_read: false,
+                read_at: null,
+                email_sent: false,
+                email_sent_at: null,
+                created_at: "2026-12-17T06:05:00Z",
+                updated_at: "2026-12-17T06:05:00Z",
+            },
+        ];
+
+        vi.stubGlobal(
+            "fetch",
+            vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+                const rawUrl = typeof input === "string" ? input : input.toString();
+                const parsed = new URL(rawUrl, "http://test");
+                const path = `${parsed.pathname}${parsed.search}`;
+
+                if (parsed.pathname === "/api/v1/auth/me") {
+                    return Promise.resolve(
+                        jsonResponse({
+                            id: "u1",
+                            email: "donor@example.com",
+                            full_name: "Donor User",
+                            phone: null,
+                            is_active: true,
+                            is_verified: true,
+                            email_verified: true,
+                            roles: ["donor"],
+                        }),
+                    );
+                }
+                if (parsed.pathname === "/api/v1/notifications/unread-count") {
+                    return Promise.resolve(jsonResponse({ unread_count: unreadCount }));
+                }
+                if (parsed.pathname === "/api/v1/notifications") {
+                    const cat = parsed.searchParams.get("category");
+                    const filtered = cat ? items.filter((i) => i.category === cat) : items;
+                    return Promise.resolve(
+                        jsonResponse({
+                            items: filtered,
+                            total: filtered.length,
+                            unread_count: unreadCount,
+                            limit: 10,
+                            offset: 0,
+                        }),
+                    );
+                }
+                if (parsed.pathname === "/api/v1/notifications/n1/read" && init?.method === "PATCH") {
+                    items = items.map((i) => (i.id === "n1" ? { ...i, is_read: true } : i));
+                    unreadCount = items.filter((i) => !i.is_read).length;
+                    return Promise.resolve(jsonResponse(items[0]));
+                }
+                if (parsed.pathname === "/api/v1/notifications/read-all" && init?.method === "PATCH") {
+                    items = items.map((i) => ({ ...i, is_read: true }));
+                    unreadCount = 0;
+                    return Promise.resolve(jsonResponse({ marked_count: 1 }));
+                }
+                if (parsed.pathname === "/api/v1/notifications/n2" && init?.method === "DELETE") {
+                    items = items.filter((i) => i.id !== "n2");
+                    unreadCount = items.filter((i) => !i.is_read).length;
+                    return Promise.resolve(jsonResponse({ message: "Notification dismissed" }));
+                }
+                return Promise.resolve(jsonResponse({ path }));
+            }),
+        );
+
+        renderWithProviders(<NotificationButton />);
+
+        expect(await screen.findByTestId("notification-unread-badge")).toHaveTextContent("2");
+        await user.click(screen.getByRole("button", { name: "Notifications (2 unread)" }));
+
+        expect(await screen.findByText("New donation created")).toBeInTheDocument();
+        expect(screen.getByText("Safety review needed")).toBeInTheDocument();
+
+        // Filter by Food Safety
+        await user.click(screen.getByRole("button", { name: "Food Safety" }));
+        await waitFor(() => expect(screen.queryByText("New donation created")).not.toBeInTheDocument());
+        expect(screen.getByText("Safety review needed")).toBeInTheDocument();
+
+        // Back to All, mark n1 read, dismiss n2, mark all read
+        await user.click(screen.getByRole("button", { name: "All" }));
+        expect(await screen.findByText("New donation created")).toBeInTheDocument();
+
+        await user.click(screen.getByRole("button", { name: 'Mark "New donation created" as read' }));
+        await waitFor(() => expect(screen.getByTestId("notification-unread-badge")).toHaveTextContent("1"));
+
+        await user.click(screen.getByRole("button", { name: 'Dismiss "Safety review needed"' }));
+        await waitFor(() => expect(screen.queryByText("Safety review needed")).not.toBeInTheDocument());
     });
 });
 

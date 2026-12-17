@@ -22,6 +22,11 @@ from app.core.errors import ConflictError, ForbiddenError, NotFoundError
 from app.core.redis import create_redis_client
 from app.database.models import AuditEvent
 from app.services.donations import get_donation
+from app.services.notifications import (
+    create_notifications_for_users,
+    dispatch_notification_emails,
+    notify_role_holders,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -112,10 +117,42 @@ async def start_orchestration(
                 after_state={"pending_human_actions": final_state["pending_human_actions"]},
             )
         )
+    overall = final_state.get("overall_status", "completed")
+    notif_ids: list[uuid.UUID] = []
+    if overall == "awaiting_human_review":
+        notif_ids = await notify_role_holders(
+            db,
+            role_names=("human_reviewer", "verifier"),
+            organisation_id=donation.donor_organisation_id,
+            notification_type="orchestration_human_review_required",
+            category="ai_agents",
+            title=f"AI workflow requires human review: {donation.title}",
+            message=f"Orchestration workflow for '{donation.title}' paused for mandatory human review.",
+            event_key=f"orchestration:{workflow_id}:awaiting_human_review",
+            related_entity_type="orchestration",
+            related_entity_id=workflow_id,
+            action_url="/agents",
+            metadata={"donation_id": str(donation.id), "workflow_id": str(workflow_id)},
+        )
+    elif overall in ("completed", "completed_with_warnings", "failed"):
+        notif_ids = await create_notifications_for_users(
+            db,
+            recipient_user_ids=[current_user.user.id],
+            organisation_id=donation.donor_organisation_id,
+            notification_type=f"orchestration_{overall}",
+            category="ai_agents",
+            title=f"AI workflow {overall.replace('_', ' ')}: {donation.title}",
+            message=f"Orchestration workflow for '{donation.title}' finished with status '{overall}'.",
+            event_key=f"orchestration:{workflow_id}:{overall}",
+            related_entity_type="orchestration",
+            related_entity_id=workflow_id,
+            action_url="/agents",
+            metadata={"donation_id": str(donation.id), "workflow_id": str(workflow_id)},
+        )
     await db.commit()
+    await dispatch_notification_emails(db, notif_ids)
 
     now = datetime.now(timezone.utc)
-    overall = final_state.get("overall_status", "completed")
     result = OrchestrationResult(
         workflow_id=workflow_id,
         donation_id=donation.id,
@@ -189,10 +226,42 @@ async def resume_orchestration(
         "current_user": current_user,
     }
     final_state = await compiled_orchestration_graph.ainvoke(state)
+    overall = final_state.get("overall_status", "completed")
+    notif_ids: list[uuid.UUID] = []
+    if overall == "awaiting_human_review":
+        notif_ids = await notify_role_holders(
+            db,
+            role_names=("human_reviewer", "verifier"),
+            organisation_id=donation.donor_organisation_id,
+            notification_type="orchestration_human_review_required",
+            category="ai_agents",
+            title=f"AI workflow requires human review: {donation.title}",
+            message=f"Orchestration workflow for '{donation.title}' paused for mandatory human review.",
+            event_key=f"orchestration:{workflow_id}:awaiting_human_review",
+            related_entity_type="orchestration",
+            related_entity_id=workflow_id,
+            action_url="/agents",
+            metadata={"donation_id": str(donation.id), "workflow_id": str(workflow_id)},
+        )
+    elif overall in ("completed", "completed_with_warnings", "failed"):
+        notif_ids = await create_notifications_for_users(
+            db,
+            recipient_user_ids=[current_user.user.id],
+            organisation_id=donation.donor_organisation_id,
+            notification_type=f"orchestration_{overall}",
+            category="ai_agents",
+            title=f"AI workflow {overall.replace('_', ' ')}: {donation.title}",
+            message=f"Orchestration workflow for '{donation.title}' finished with status '{overall}'.",
+            event_key=f"orchestration:{workflow_id}:{overall}",
+            related_entity_type="orchestration",
+            related_entity_id=workflow_id,
+            action_url="/agents",
+            metadata={"donation_id": str(donation.id), "workflow_id": str(workflow_id)},
+        )
     await db.commit()
+    await dispatch_notification_emails(db, notif_ids)
 
     now = datetime.now(timezone.utc)
-    overall = final_state.get("overall_status", "completed")
     updated = OrchestrationResult(
         workflow_id=workflow_id,
         donation_id=donation.id,

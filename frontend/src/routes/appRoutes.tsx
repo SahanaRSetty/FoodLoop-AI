@@ -31,6 +31,12 @@ const ActivityPage = lazy(() =>
 const SettingsPage = lazy(() =>
     import("@/pages/settings/SettingsPage").then((m) => ({ default: m.SettingsPage })),
 );
+const AdminDashboardPage = lazy(() =>
+    import("@/pages/admin/AdminDashboardPage").then((m) => ({ default: m.AdminDashboardPage })),
+);
+const VerifyEmailPage = lazy(() =>
+    import("@/pages/auth/VerifyEmailPage").then((m) => ({ default: m.VerifyEmailPage })),
+);
 const PlaceholderPage = lazy(() =>
     import("@/pages/shared/PlaceholderPage").then((m) => ({ default: m.PlaceholderPage })),
 );
@@ -84,6 +90,8 @@ export const appRoutes: RouteObject[] = [
             { path: "impact", element: <ImpactAnalyticsPage /> },
             { path: "activity", element: <ActivityPage /> },
             { path: "settings", element: <SettingsPage /> },
+            { path: "admin", element: <AdminDashboardPage /> },
+            { path: "verify-email", element: <VerifyEmailPage /> },
             ...placeholderRoutes,
             ...devRoutes,
             { path: "*", element: <NotFoundPage /> },

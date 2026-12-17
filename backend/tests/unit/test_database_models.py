@@ -18,6 +18,7 @@ EXPECTED_TABLES: frozenset[str] = frozenset(
         "roles",
         "role_permissions",
         "user_platform_roles",
+        "email_verification_tokens",
         # B. Organisations & profiles
         "organisations",
         "organisation_memberships",
@@ -67,6 +68,17 @@ EXPECTED_TABLES: frozenset[str] = frozenset(
         "knowledge_chunks",
         # J. Phase 11 operational exceptions
         "operational_exceptions",
+        # K. Phase 17 notifications
+        "notifications",
+        "notification_preferences",
+        # L. Phase 18 binary attachment metadata
+        "attachments",
+        # M. Phase 21 live GPS tracking
+        "gps_devices",
+        "gps_location_records",
+        # N. Phase 22 transport bookings
+        "transport_bookings",
+        "transport_booking_status_history",
     }
 )
 
@@ -74,7 +86,7 @@ EXPECTED_TABLES: frozenset[str] = frozenset(
 def test_expected_tables_registered_in_metadata() -> None:
     actual_tables = set(Base.metadata.tables.keys())
     assert actual_tables == EXPECTED_TABLES
-    assert len(actual_tables) == 44
+    assert len(actual_tables) == 52
 
 
 def test_all_constraint_and_index_names_within_postgres_limit() -> None:
